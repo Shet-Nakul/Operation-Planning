@@ -71,7 +71,7 @@ async function main() {
     },
   });
 
-  // Pool for Charge Nurse
+  // Resource Pools
   await prisma.$transaction([
     // ============================================================
     // CHARGE NURSE POOL

@@ -45,6 +45,11 @@ export default function UsersAdminPage() {
   const [limit, setLimit] = useState(20);
   const [filterOrgId, setFilterOrgId] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,10 +125,36 @@ export default function UsersAdminPage() {
       setError(null);
       try {
         const orgId = filterOrgId === 'all' ? undefined : Number(filterOrgId);
+        const orgParam = Number.isFinite(orgId as any) ? (orgId as any) : undefined;
+        if (debouncedSearch) {
+          // The API has no search parameter, so load every page and filter across all users.
+          const all: ServerUser[] = [];
+          for (let next = 1, pages = 1; next <= pages; next++) {
+            const batch = await getUsers({ page: next, limit: 100, orgId: orgParam });
+            if (cancelled) return;
+            all.push(...(Array.isArray(batch.data) ? batch.data : []));
+            pages = batch.pagination?.totalPages || 1;
+          }
+          const terms = debouncedSearch.toLowerCase().split(/\s+/).filter(Boolean);
+          const matches = all.filter((u) => {
+            const haystack = [u.first_name, u.last_name, u.email, u.role?.name, u.organization?.name, String(u.id)]
+              .map((value) => String(value ?? '').toLowerCase());
+            return terms.every((term) => haystack.some((value) => value.includes(term)));
+          });
+          const pageCount = Math.max(1, Math.ceil(matches.length / limit));
+          if (page > pageCount) {
+            setPage(pageCount);
+            return;
+          }
+          setRows(matches.slice((page - 1) * limit, page * limit));
+          setTotalPages(pageCount);
+          setTotal(matches.length);
+          return;
+        }
         const res = await getUsers({
           page,
           limit,
-          orgId: Number.isFinite(orgId as any) ? (orgId as any) : undefined,
+          orgId: orgParam,
         });
         if (cancelled) return;
         setRows(Array.isArray(res.data) ? res.data : []);
@@ -139,20 +170,8 @@ export default function UsersAdminPage() {
     return () => {
       cancelled = true;
     };
-  }, [filterOrgId, limit, page, refreshTick]);
+  }, [debouncedSearch, filterOrgId, limit, page, refreshTick]);
 
-  const filteredRows = useMemo(() => {
-    if (!search.trim()) return rows;
-    const q = search.toLowerCase().trim();
-    return rows.filter((u) => {
-      const fullName = `${u.first_name ?? ''} ${u.last_name ?? ''}`.toLowerCase();
-      const email = (u.email ?? '').toLowerCase();
-      const roleName = (u.role?.name ?? '').toLowerCase();
-      const orgName = (u.organization?.name ?? '').toLowerCase();
-      const idStr = String(u.id);
-      return fullName.includes(q) || email.includes(q) || roleName.includes(q) || orgName.includes(q) || idStr.includes(q);
-    });
-  }, [rows, search]);
 
   const assignableRoles = roles.filter((role) => role.name === 'USER');
   useEffect(() => {
@@ -353,13 +372,13 @@ export default function UsersAdminPage() {
       </section>
 
       <section aria-labelledby="user-directory-heading" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/50 bg-white shadow-sm">
-        <div className="border-b border-slate-100 px-6 py-5"><h3 id="user-directory-heading" className="flex items-center gap-2 text-base font-bold text-slate-900"><Users size={18} className="text-primary" />User Directory</h3><p className="mt-1 text-xs text-slate-500">Manage accounts and credentials. Search applies to the current page.</p></div>
+        <div className="border-b border-slate-100 px-6 py-5"><h3 id="user-directory-heading" className="flex items-center gap-2 text-base font-bold text-slate-900"><Users size={18} className="text-primary" />User Directory</h3><p className="mt-1 text-xs text-slate-500">Manage accounts and credentials. Search covers all users, not just the current page.</p></div>
         <div className="px-6 py-3 border-b border-slate-200 bg-slate-50/40">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div className="relative w-full md:max-w-md">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
               <input
-                aria-label="Search users on this page"
+                aria-label="Search users"
                 type="search"
                 value={search}
                 onChange={(e) => {
@@ -428,14 +447,14 @@ export default function UsersAdminPage() {
                     Loading users…
                   </td>
                 </tr>
-              ) : filteredRows.length === 0 ? (
+              ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-12 text-center">
-                    <Users size={28} className="mx-auto mb-3 text-slate-300" /><p className="text-sm font-bold text-slate-700">No users found.</p><p className="mt-1 text-xs text-slate-500">{search ? 'Try another search on this page.' : 'Add a user or change the organization filter.'}</p>
+                    <Users size={28} className="mx-auto mb-3 text-slate-300" /><p className="text-sm font-bold text-slate-700">No users found.</p><p className="mt-1 text-xs text-slate-500">{search ? 'Try another search.' : 'Add a user or change the organization filter.'}</p>
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((u) => {
+                rows.map((u) => {
                   const isEditing = editingId === u.id;
                   const isSaving = savingId === u.id;
                   const fullName = `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim() || u.email;
@@ -664,7 +683,7 @@ export default function UsersAdminPage() {
           </table>
         </div>
 
-        {search.trim() && <p className="border-t border-slate-100 px-6 py-3 text-xs text-slate-500">{filteredRows.length} matching users on this page</p>}
+        {debouncedSearch && <p className="border-t border-slate-100 px-6 py-3 text-xs text-slate-500">{total} matching users</p>}
         <DirectoryPagination page={page} totalPages={totalPages} total={total} limit={limit} label="users" disabled={isLoading} onChange={setPage} />
       </section>
     </motion.div>

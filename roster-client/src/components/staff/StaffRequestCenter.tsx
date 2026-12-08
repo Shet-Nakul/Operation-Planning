@@ -28,10 +28,11 @@ import {
   CornerDownRight,
   ExternalLink,
   AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import CatalogSelect from '../ui/CatalogSelect';
 import type { StaffMember } from './types';
-import { createStaffRequest, getStaffRequests, getRequestCatalogs, reviewStaffRequest, staffRequestStage, type StaffRequest } from '../../services/api-staff-requests';
+import { canDeleteStaffRequest, createStaffRequest, deleteStaffRequest, getStaffRequests, getRequestCatalogs, reviewStaffRequest, staffRequestStage, type StaffRequest } from '../../services/api-staff-requests';
 import { readAuthSession } from '../../services/api-core';
 import { getAllRosterings, mergeEmployeeRosterings, getUpcomingEmployeeShifts, type ServerEmployeeRosteringByDate, type ServerRosteringRow } from '../../services/api-rosterings';
 import { AppStoreContext } from '../../context/AppStoreContext';
@@ -72,6 +73,7 @@ interface LeaveRequest {
   originalShift?: string;
   targetShift?: string;
   canReview?: boolean;
+  canDelete?: boolean;
   approvalStage?: string;
 }
 
@@ -92,6 +94,7 @@ interface DashboardPendingRequest {
   badgeType: 'review' | 'approved' | 'rejected' | 'draft';
   progress?: { current: number; total: number };
   details?: string;
+  canDelete?: boolean;
 }
 
 const CALENDAR_SHIFTS_MAY_2024 = [
@@ -179,6 +182,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
       startDate: request.start_date, endDate: request.end_date, notes: request.reason || '',
       status: request.status === 'APPROVED' ? 'Approved' : request.status === 'REJECTED' ? 'Rejected' : 'Pending',
       dateSubmitted: request.created_at.slice(0, 10), canReview: request.can_review,
+      canDelete: canDeleteStaffRequest(request, readAuthSession().user?.id),
       approvalStage: staffRequestStage(request),
       targetColleague: swapMeta ? swapMeta.target_colleague_name : undefined,
       originalShift: swapMeta ? swapMeta.own_shift : undefined,
@@ -218,6 +222,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
   const dashboardRequests: DashboardPendingRequest[] = requests.map(request => ({
     id: request.id, title: request.type.toUpperCase(), subtitle: `${request.startDate} - ${request.endDate}`,
     badgeText: request.approvalStage || request.status, badgeType: request.status === 'Approved' ? 'approved' : request.status === 'Rejected' ? 'rejected' : 'review',
+    canDelete: request.canDelete,
   }));
 
   const effectiveRoster = { ...roster };
@@ -292,6 +297,13 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     onRequestsChanged?.();
   };
 
+  const handleDeleteRequest = async (requestId: string) => {
+    await deleteStaffRequest(Number(requestId));
+    setRequests(previous => previous.filter(request => request.id !== requestId));
+    setSuccessMessage('Request deleted.');
+    onRequestsChanged?.();
+  };
+
   const navigateTo = (tabId: string) => {
     if (view === 'requests') return;
     if (tabId === 'leave-preferences') setSubTab('leave');
@@ -358,6 +370,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
           onSubmitLeaveRequest={handleSubmitLeaveRequest}
           requests={requests}
           onUpdateRequestStatus={handleUpdateStatus}
+          onDeleteRequest={handleDeleteRequest}
           view={view}
         />
       )}
@@ -403,9 +416,10 @@ interface DashboardViewProps {
   onSubmitLeaveRequest: (req: Partial<LeaveRequest>) => void;
   requests: LeaveRequest[];
   onUpdateRequestStatus: (id: string, s: RequestStatus) => Promise<void>;
+  onDeleteRequest: (id: string) => Promise<void>;
 }
 
-function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingRequests, onNavigateToTab, onSelectSwapDraft, onSubmitLeaveRequest, requests, onUpdateRequestStatus, view }: DashboardViewProps) {
+function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingRequests, onNavigateToTab, onSelectSwapDraft, onSubmitLeaveRequest, requests, onUpdateRequestStatus, onDeleteRequest, view }: DashboardViewProps) {
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -465,6 +479,26 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
       setReviewingId(null);
     }
   };
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const handleDelete = async (id: string, label: string) => {
+    if (!window.confirm(`Delete this ${label} request? This cannot be undone.`)) return;
+    setDeletingId(id);
+    setDeleteError('');
+    try {
+      await onDeleteRequest(id);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Unable to delete request.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+  const deleteButton = (id: string, label: string, className = '') => (
+    <button type="button" aria-label={`Delete ${label} request`} disabled={deletingId !== null} onClick={() => handleDelete(id, label)}
+      className={`inline-flex items-center justify-center gap-1.5 border border-red-200 text-red-700 hover:bg-red-50 font-bold p-2 px-3 rounded-lg text-xs transition-soft disabled:opacity-50 ${className}`}>
+      <Trash2 size={14} /> {deletingId === id ? 'Deleting…' : 'Delete request'}
+    </button>
+  );
 
   return (
     <div className="space-y-8">
@@ -664,7 +698,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                       <td className="p-4 text-right px-6">
                         {req.status === 'Approved' || req.status === 'Rejected' ? (
                           <span className="text-xs font-bold text-slate-400 uppercase tracking-widest block py-2">Resolved</span>
-                        ) : !req.canReview ? <span className="text-xs text-slate-500">Awaiting reviewer</span> : (
+                        ) : !req.canReview ? (req.canDelete ? deleteButton(req.id, req.type) : <span className="text-xs text-slate-500">Awaiting reviewer</span>) : (
                           <div className="flex items-center justify-end gap-2.5">
                             <button disabled={reviewingId !== null} onClick={() => handleAction(req.id, 'Approved', req.staffName)} className="bg-blue-600 hover:bg-blue-700 text-white font-bold p-2 px-3 rounded-lg text-xs transition-soft flex items-center gap-1.5 cursor-pointer">
                               <Check size={14} /> Accept
@@ -700,6 +734,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
               <h4 className="text-sm font-extrabold text-slate-950 uppercase tracking-wider">{view === 'requests' ? 'Request Status' : 'Pending Requests'}</h4>
             </div>
             <div className="space-y-6">
+              {deleteError && <p role="alert" className="text-xs font-semibold text-red-700">{deleteError}</p>}
               {!pendingRequests.length && <p className="text-xs text-slate-500">No requests yet.</p>}
               {pendingRequests.map((req) => (
                 <div key={req.id} className="border-b border-slate-50 pb-5 last:border-0 last:pb-0">
@@ -725,6 +760,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                     </div>
                   )}
                   {req.details && <p className="text-[10px] italic text-slate-400 font-medium">{req.details}</p>}
+                  {req.canDelete && deleteButton(req.id, req.title.toLowerCase(), 'mt-2 w-full')}
                   {view !== 'requests' && req.badgeType === 'draft' && (
                     <button onClick={onSelectSwapDraft} className="mt-2 w-full inline-flex items-center justify-center gap-1.5 bg-slate-50 hover:bg-amber-100 hover:text-amber-800 transition-soft text-slate-600 px-3 py-2 rounded-xl text-xs font-bold">
                       <Edit3 size={14} /> Resume Editing

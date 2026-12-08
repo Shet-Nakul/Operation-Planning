@@ -305,7 +305,10 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
   let { res, contentType, isJson, body, bodyText } = await doRequest(headers);
 
-  if (!res.ok && hasAuth && res.status === 401 && requestGeneration === sessionGeneration) {
+  // The server answers an expired/invalid access token with 403 (not 401), so both must trigger a refresh.
+  // Other 403s (permissions, organization access) are real authorization errors and are left alone.
+  const isExpiredTokenResponse = res.status === 403 && /invalid or expired access token/i.test(String((body as ApiErrorShape | null)?.error ?? ''));
+  if (!res.ok && hasAuth && (res.status === 401 || isExpiredTokenResponse) && requestGeneration === sessionGeneration) {
     let fresh: string | null = null;
     if (runtimeAccessToken && runtimeAccessToken !== sentToken) {
       // Another in-flight request already refreshed the session.

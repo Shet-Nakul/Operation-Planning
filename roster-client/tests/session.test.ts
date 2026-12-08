@@ -37,6 +37,21 @@ test('expired access token is refreshed and the request retried', async () => {
   assert.equal(readAuthSession().refreshToken, 'rotated');
 });
 
+test('a 403 for an expired access token is refreshed and the request retried', async () => {
+  setAuthSession({ accessToken: 'expired', refreshToken: 'refresh', user });
+  const requests: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    requests.push(url);
+    if (url === '/auth/refresh') return Response.json({ accessToken: 'fresh', refreshToken: 'rotated' });
+    const token = new Headers(init?.headers).get('Authorization');
+    return token === 'Bearer fresh' ? Response.json({ value: 7 }) : Response.json({ error: 'Invalid or expired access token' }, { status: 403 });
+  };
+  assert.deepEqual(await apiFetch('/api/staff'), { value: 7 });
+  assert.deepEqual(requests, ['/api/staff', '/auth/refresh', '/api/staff']);
+  assert.equal(readAuthSession().accessToken, 'fresh');
+});
+
 test('a late refresh cannot restore a signed-out session', async () => {
   setAuthSession({ accessToken: 'expired', refreshToken: 'refresh', user });
   let releaseRefresh: (response: Response) => void = () => { throw new Error('Refresh not started'); };

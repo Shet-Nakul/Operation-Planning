@@ -42,6 +42,16 @@ export function reviewStaffRequest(id: number, status: 'APPROVED' | 'REJECTED') 
   return apiFetch<StaffRequest>(`/api/staff-requests/${id}`, { method: 'PUT', body: JSON.stringify({ status }) }).then(notifyRequestsChanged);
 }
 
+// The server only lets the original requester delete a request while it is still PENDING.
+export function canDeleteStaffRequest(request: StaffRequest, userId: number | null | undefined) {
+  return request.status === 'PENDING' && userId != null && request.metadata?.requested_by === userId;
+}
+
+export async function deleteStaffRequest(id: number) {
+  await apiFetch<void>(`/api/staff-requests/${id}`, { method: 'DELETE' });
+  window.dispatchEvent(new Event('staff-requests-changed'));
+}
+
 function notifyRequestsChanged(request: StaffRequest) {
   window.dispatchEvent(new Event('staff-requests-changed'));
   return request;

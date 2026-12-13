@@ -28,6 +28,7 @@ import {
 } from '../../lib/api';
 import { getPoolRostering, getRosteringProcessState, type ServerPoolRosteringByDate } from '../../services/api-rosterings';
 import { useAppStore } from '../../context/AppStoreContext';
+import { PoolMembersTable } from './PoolMembersTable';
 
 type PoolDetailProps = {
   poolId: string;
@@ -571,8 +572,8 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
   const rebuildLoading = Boolean(rebuildPending) || rosterRunning;
 
   return (
-    <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-8 pb-20">
-      <div className="flex-1 space-y-8">
+    <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-8 pb-20">
+      <div className="flex-1 min-w-0 space-y-8">
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <nav className="flex items-center gap-2 text-sm text-slate-500 mb-2">
@@ -966,41 +967,6 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
           )}
         </section>
 
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-sm">
-            <h3 className="text-lg font-bold mb-6 flex items-center justify-between">
-              Active Resources
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                {detail?.employees?.length ?? 0} People Assigned
-              </span>
-            </h3>
-            <div className="space-y-4">
-              {(detail?.employees ?? []).slice(0, 6).map((member) => (
-                <div key={member.staff_id} className="flex items-center justify-between p-4 rounded-2xl hover:bg-slate-50 transition-all cursor-pointer border border-transparent hover:border-slate-200">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full bg-slate-100 ring-2 ring-white shadow-sm flex items-center justify-center font-extrabold text-slate-500">
-                      {String(member.name || '?').slice(0, 1).toUpperCase()}
-                    </div>
-                    <div>
-                      <p className="font-bold text-slate-900">{member.name}</p>
-                      <p className="text-xs text-slate-500 font-medium">{member.role ?? '—'}</p>
-                    </div>
-                  </div>
-                  <span className={`px-2 py-1 text-[10px] font-bold rounded-lg ${
-                    member.contract_type === 'STATIC' ? 'bg-teal-100/50 text-teal-700' : 'bg-blue-100 text-blue-700'
-                  }`}>{member.contract_type ?? '—'}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-slate-50 rounded-2xl p-8 border border-slate-200">
-            <h3 className="font-bold text-lg text-slate-900 mb-3">Alerts</h3>
-            <p className="text-sm text-slate-600 font-medium">
-              No alerts available yet. Alerts will appear after the solver generates schedules and coverage.
-            </p>
-          </div>
-        </section>
       </div>
 
       <aside className="w-full lg:w-80 space-y-8">
@@ -1077,6 +1043,36 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
           <button className="w-full py-3 bg-blue-700 text-white rounded-xl text-xs font-bold hover:bg-blue-800 transition-all shadow-lg shadow-blue-700/20">View Pool Report</button>
         </div>
       </aside>
+
+      <div className="min-w-0 lg:col-span-2 space-y-8">
+        {!loading && detail && <PoolMembersTable
+          key={poolId}
+          employees={detail.employees}
+          schedule={schedule}
+          weekDates={weekDates}
+          weekLabel={weekLabel}
+          loading={scheduleLoading || rebuildLoading}
+          error={scheduleError}
+          canPrevWeek={canPrevWeek}
+          canNextWeek={canNextWeek}
+          onChangeWeek={days => setWeekStartIso(previous => {
+            const next = addDaysIsoUtc(previous, days);
+            if (!scheduleRange) return next;
+            return days < 0 ? (next < scheduleRange.minWeekStartIso ? scheduleRange.minWeekStartIso : next) : (next > scheduleRange.maxWeekStartIso ? scheduleRange.maxWeekStartIso : next);
+          })}
+          resolveShiftDisplayName={resolveShiftDisplayName}
+          resolveShiftTime={resolveShiftTime}
+          onOpenProfile={onOpenStaffRostering ? (employeeId, dateIso, shiftKey) => onOpenStaffRostering({
+            orgId: detail.organization_id, employeeId, dateIso, shiftKey, poolId,
+          }) : undefined}
+        />}
+        <section className="bg-slate-50 rounded-2xl p-8 border border-slate-200">
+          <h3 className="font-bold text-lg text-slate-900 mb-3">Alerts</h3>
+          <p className="text-sm text-slate-600 font-medium">
+            No alerts available yet. Alerts will appear after the solver generates schedules and coverage.
+          </p>
+        </section>
+      </div>
 
       {rosterCellOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[200]">

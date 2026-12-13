@@ -1,6 +1,9 @@
 import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
+import { leaveEntitlementKeySchema } from '../utils/annualEntitlements';
+import { entitlementsForContract, planEntitlementDeduction } from '../services/staffEntitlements';
+import { pruneDepletedKeys } from '../services/entitlementPeriods';
 import { getOrgFilter, getResolvedOrgId } from '../utils/getOrgFilter';
 import { getRequestIdentity, resolveRequestSupervisors, resolveStaffRequestReviewers, requestReviewerIds, isValidRequestDate, resolveStaffUserIds, isSwapRequest, resolveSwapReviewers, swapVisibilityUserIds } from '../services/staffRequestWorkflow';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
@@ -9,7 +12,8 @@ import { markSchedulingDirty, queueSwapRostering } from '../services/schedulingA
 const staffRequestSchema = z.object({
   staff_id: z.string(),
   request_category: z.enum(['LEAVE', 'SHIFT']),
-  leave_type_name: z.string().optional(),
+  // LeaveType.entitlement_key (e.g. yearlyEntitledAnnualLeaves). Stable across leave type renames.
+  leave_type_key: leaveEntitlementKeySchema.optional(),
   shift: z.string().optional(),
   pool_id: z.string().nullable().optional(),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'start_date must be in YYYY-MM-DD format'),
@@ -25,8 +29,8 @@ const staffRequestSchema = z.object({
 
 async function validateRequestPayload(data: z.infer<typeof staffRequestSchema>, organization_id: number) {
   if (data.request_category === 'LEAVE') {
-    if (!data.leave_type_name) {
-      throw new Error('leave_type_name is required for LEAVE requests');
+    if (!data.leave_type_key) {
+      throw new Error('leave_type_key is required for LEAVE requests');
     }
     if (data.shift && data.shift !== 'V') {
       throw new Error('shift must be "V" for LEAVE requests');
@@ -36,7 +40,7 @@ async function validateRequestPayload(data: z.infer<typeof staffRequestSchema>, 
     }
   }
   if (data.request_category === 'SHIFT') {
-    if (data.leave_type_name) throw new Error('leave_type_name is only valid for LEAVE requests');
+    if (data.leave_type_key) throw new Error('leave_type_key is only valid for LEAVE requests');
     if (!data.shift) throw new Error('shift is required for SHIFT requests');
     // validate shift against Shift catalog aliases for this organization
     const shifts = await prisma.shift.findMany({ where: { organization_id } });
@@ -62,6 +66,8 @@ function formatStaffRequest(request: any) {
     organization_id: request.organization_id,
     staff_id: request.staff?.staff_id ?? request.staff_id,
     request_category: request.request_type,
+    leave_type_key: request.leave_type?.entitlement_key ?? null,
+    // Display label only: follows the leave type's current name. The request itself is linked by id/key.
     leave_type_name: request.leave_type?.name ?? null,
     shift: request.shift_preference,
     start_date: request.start_date,
@@ -93,12 +99,12 @@ export async function createStaffRequest(req: Request, res: Response) {
     await validateRequestPayload(validatedData, organization_id);
 
     let leaveType: any = null;
-    if (validatedData.leave_type_name) {
+    if (validatedData.leave_type_key) {
       leaveType = await prisma.leaveType.findFirst({
-        where: { organization_id, name: validatedData.leave_type_name, status: 'ACTIVE' },
+        where: { organization_id, entitlement_key: validatedData.leave_type_key, status: 'ACTIVE' },
       });
       if (!leaveType) {
-        return res.status(400).json({ error: 'leave_type_name must reference a leave type in this organization' });
+        return res.status(400).json({ error: 'leave_type_key must match the entitlement_key of an active leave type in this organization' });
       }
     }
 
@@ -319,11 +325,46 @@ export async function updateStaffRequest(req: Request, res: Response) {
     const reviewers = await resolveStaffRequestReviewers(existingRequest.staff);
     if (!reviewers.includes(actor.id)) return res.status(403).json({ error: 'Only the assigned supervisor may review this request; staff cannot approve their own leave' });
     const decision = z.object({ status: z.enum(['APPROVED', 'REJECTED']) }).strict().parse(req.body);
-    const result = await prisma.leaveShiftRequest.updateMany({
-      where: { id: existingRequest.id, organization_id: existingRequest.organization_id, status: 'PENDING' },
-      data: { status: decision.status, updated_by_at: new Date(), metadata: { ...(existingRequest.metadata as object ?? {}), supervisor_user_ids: reviewers, updated_by: actor.id, reviewed_at: new Date().toISOString() } },
-    });
-    if (!result.count) return res.status(409).json({ error: 'This request has already been reviewed' });
+    const decisionMetadata = { ...(existingRequest.metadata as object ?? {}), supervisor_user_ids: reviewers, updated_by: actor.id, reviewed_at: new Date().toISOString() };
+    if (decision.status === 'REJECTED') {
+      const result = await prisma.leaveShiftRequest.updateMany({
+        where: { id: existingRequest.id, organization_id: existingRequest.organization_id, status: 'PENDING' },
+        data: { status: decision.status, updated_by_at: new Date(), metadata: decisionMetadata },
+      });
+      if (!result.count) return res.status(409).json({ error: 'This request has already been reviewed' });
+    } else {
+      // APPROVED: save the decision and deduct from the staff member's availableEntitlements
+      // in one transaction. The staff row is locked so concurrent approvals can't both
+      // spend the same balance.
+      const outcome = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "staff" WHERE id = ${existingRequest.staff_id} FOR UPDATE`;
+        const staffRow = await tx.staff.findUniqueOrThrow({
+          where: { id: existingRequest.staff_id },
+          select: { availableEntitlements: true, organization_id: true, contract_id: true },
+        });
+        const plan = planEntitlementDeduction(existingRequest, staffRow.availableEntitlements);
+        if (!plan.ok) return { kind: 'insufficient' as const, plan };
+        const result = await tx.leaveShiftRequest.updateMany({
+          where: { id: existingRequest.id, organization_id: existingRequest.organization_id, status: 'PENDING' },
+          data: { status: 'APPROVED', updated_by_at: new Date(), metadata: { ...decisionMetadata, entitlement_deduction: plan.record } },
+        });
+        if (!result.count) return { kind: 'already-reviewed' as const };
+        if (plan.entitlements) {
+          // A key used up to 0 that the current contract doesn't have is removed.
+          const contractKeys = Object.keys(await entitlementsForContract(staffRow.organization_id, staffRow.contract_id));
+          const entitlements = pruneDepletedKeys(plan.entitlements, contractKeys);
+          await tx.staff.update({ where: { id: existingRequest.staff_id }, data: { availableEntitlements: entitlements } });
+        }
+        return { kind: 'approved' as const };
+      });
+      if (outcome.kind === 'already-reviewed') return res.status(409).json({ error: 'This request has already been reviewed' });
+      if (outcome.kind === 'insufficient') {
+        const { key, days, available } = outcome.plan;
+        return res.status(409).json({
+          error: `Not enough ${key} left to approve: the request needs ${days} day(s) but only ${available} remain.`,
+        });
+      }
+    }
     const decidedRequest = await prisma.leaveShiftRequest.findUniqueOrThrow({ where: { id: existingRequest.id }, include: { staff: true, leave_type: true } });
     if (decision.status === 'APPROVED') {
       markPlanningDirty(existingRequest.organization_id);

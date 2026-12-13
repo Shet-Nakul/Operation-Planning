@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
+import { contractConfigurationSchema, leaveEntitlementKeyFromName, leaveEntitlementKeySchema } from '../utils/annualEntitlements';
 import { Prisma } from '@prisma/client';
 import logger from '../config/logger';
 import { slugify } from '../utils/slugify';
@@ -29,7 +30,30 @@ const leaveTypeSchema = z.object({
   name: z.string().regex(nameRegex, nameValidationMessage),
   description: z.string().optional(),
   status: z.string().optional(),
+  // Key used in Contract.configuration.annualEntitlements for this leave type,
+  // e.g. monthlyEntitledPayedLeaves. Optional on create: derived from name
+  // (yearly) when omitted. Never changed implicitly afterwards, since contracts
+  // reference it.
+  entitlement_key: leaveEntitlementKeySchema.optional(),
+  // YYYY-MM-DD. Top-ups of this key start on this date. Monthly keys are topped up
+  // on its day of the month, yearly keys on its day+month. Defaults to 1 January of this year.
+  effective_from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'effective_from must be in YYYY-MM-DD format')
+    .refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, 'effective_from must be a valid date')
+    .optional(),
 });
+
+function handleLeaveTypeError(err: any, res: Response) {
+  if (
+    err instanceof Prisma.PrismaClientKnownRequestError &&
+    err.code === 'P2002' &&
+    String((err.meta as any)?.target ?? '').includes('entitlement_key')
+  ) {
+    return res.status(409).json({ error: 'Another leave type in this organization already uses this entitlement_key.' });
+  }
+  return handleCatalogError(err, res, 'leave type');
+}
 
 // Schema for SurgeryStatusCatalog
 const surgeryStatusCatalogSchema = z.object({
@@ -310,10 +334,17 @@ export async function deleteResourceType(req: Request, res: Response) {
 export async function createLeaveType(req: Request, res: Response) {
   try {
     const validatedData = leaveTypeSchema.parse(req.body);
-    const leaveType = await prisma.leaveType.create({ data: validatedData });
+    const entitlement_key = validatedData.entitlement_key ?? leaveEntitlementKeyFromName(validatedData.name);
+    if (!entitlement_key) {
+      return res.status(400).json({
+        error: 'Could not derive entitlement_key from this name; please provide one, e.g. yearlyEntitledAnnualLeaves.',
+      });
+    }
+    const effective_from = validatedData.effective_from ?? `${new Date().getUTCFullYear()}-01-01`;
+    const leaveType = await prisma.leaveType.create({ data: { ...validatedData, entitlement_key, effective_from } });
     res.status(201).json({ success: true, data: leaveType, message: 'Leave type created successfully' });
   } catch (err: any) {
-    return handleCatalogError(err, res, 'leave type');
+    return handleLeaveTypeError(err, res);
   }
 }
 
@@ -335,10 +366,20 @@ export async function updateLeaveType(req: Request, res: Response) {
     if (!existing) return res.status(404).json({ error: 'Leave type not found' });
 
     const validatedData = leaveTypeSchema.partial().parse(req.body);
+    // Once leave has been applied under this type, its key is permanent: requests and
+    // contracts refer to it. Renaming (name/description/status) is always allowed.
+    if (validatedData.entitlement_key !== undefined && validatedData.entitlement_key !== existing.entitlement_key) {
+      const usages = await checkLeaveTypeUsage(existing.organization_id, existing.id);
+      if (usages.length) {
+        return res.status(409).json({
+          error: `entitlement_key cannot be changed: this leave type is already used by ${usages.join(', ')}. You can still change its name.`,
+        });
+      }
+    }
     const leaveType = await prisma.leaveType.update({ where: { id: Number(id) }, data: validatedData });
     res.json({ success: true, data: leaveType, message: 'Leave type updated successfully' });
   } catch (err: any) {
-    return handleCatalogError(err, res, 'leave type');
+    return handleLeaveTypeError(err, res);
   }
 }
 
@@ -825,7 +866,7 @@ const contractSchema = z.object({
   type: z.enum(['STATIC', 'DYNAMIC']),
   status: z.string().optional(),
   staff_tags: z.array(z.string()).optional(),
-  configuration: z.any().optional(),
+  configuration: contractConfigurationSchema.optional(),
   global_settings: z.any().optional(),
   metadata: z.any().optional(),
 });

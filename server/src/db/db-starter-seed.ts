@@ -2,6 +2,8 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { SEED_MODELS } from './db-starter-seed/models';
 import { snapshot } from './db-starter-seed/data';
+import { initializeMissingStaffEntitlements } from '../services/staffEntitlements';
+import sharedPrisma from '../models/prisma';
 
 const prisma = new PrismaClient();
 
@@ -65,15 +67,26 @@ async function ensureSuperAdmin(): Promise<void> {
 
 export async function main(): Promise<void> {
   try {
+    // Seed only a fresh database (new/empty volume). If the mounted volume
+    // already holds data, leave it exactly as it is, so deleted seed rows
+    // don't reappear on every container restart.
+    const existingOrgs = await prisma.organization.count();
+    if (existingOrgs > 0) {
+      console.log(`db-starter-seed: database already has data (${existingOrgs} organization(s)); skipping seed`);
+      return;
+    }
+    console.log('db-starter-seed: empty database detected; seeding starter snapshot...');
     await restoreSnapshot();
     await ensureSuperAdmin();
     await resetSequences();
+    console.log(`  initialised availableEntitlements for ${await initializeMissingStaffEntitlements()} staff`);
     console.log('db-starter-seed: current database snapshot upserted; Super Admin ensured');
   } catch (error) {
     console.error(error);
     process.exitCode = 1;
   } finally {
     await prisma.$disconnect();
+    await sharedPrisma.$disconnect(); // used by initializeMissingStaffEntitlements
   }
 }
 

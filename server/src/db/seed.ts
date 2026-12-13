@@ -246,9 +246,9 @@ async function main() {
 
   // 7.1.1. Seed Leave Types
   const leaveTypes = [
-    { name: "Annual Leave", description: "Paid annual leave" },
-    { name: "Sick Leave", description: "Paid sick leave" },
-    { name: "Compensatory Off", description: "Time off in lieu of overtime" },
+    { name: "Annual Leave", description: "Paid annual leave", entitlement_key: "yearlyEntitledAnnualLeaves" },
+    { name: "Sick Leave", description: "Paid sick leave", entitlement_key: "yearlyEntitledSickLeaves" },
+    { name: "Compensatory Off", description: "Time off in lieu of overtime", entitlement_key: "yearlyEntitledCompensatoryOffLeaves" },
   ];
   for (const leaveType of leaveTypes) {
     await prisma.leaveType.upsert({
@@ -258,6 +258,8 @@ async function main() {
         organization_id: org.id,
         name: leaveType.name,
         description: leaveType.description,
+        entitlement_key: leaveType.entitlement_key,
+        effective_from: "2026-01-01",
       },
     });
   }
@@ -683,7 +685,7 @@ async function main() {
       status: "Active",
       staff_tags: ["tag_surgeon"],
       configuration: {
-        annualEntitlements: { yearlyLeaves: 28, preferredShiftsPerYear: 12 },
+        annualEntitlements: { yearlyLeaves: 28, yearlyEntitledCasualLeaves: 12, yearlyEntitledCMLeaves: 10, monthlyEntitledPayedLeaves: 2, preferredShiftsPerYear: 12 },
         weeklyHours: 40.0,
         weeklyBreakMinutes: 300,
         activeDaysPerWeek: 5
@@ -705,6 +707,9 @@ async function main() {
       configuration: {
         annualEntitlements: {
           yearlyEntitledLeaves: 25,
+          yearlyEntitledCasualLeaves: 12,
+          yearlyEntitledCMLeaves: 10,
+          monthlyEntitledPayedLeaves: 2,
           yearlyEntitledPreferredShifts: 12
         },
         schedulingRules: {

@@ -192,11 +192,16 @@ model LeaveType {
   name            String
   description     String?
   status          String       @default("ACTIVE")
+  /// annualEntitlements key contracts use for this leave type, e.g. monthlyEntitledPayedLeaves
+  entitlement_key String
+  /// YYYY-MM-DD. Top-ups start on this date. Monthly keys: topped up on its day of the month; yearly keys: on its day+month.
+  effective_from  String
   created_at      DateTime     @default(now())
   updated_at      DateTime     @updatedAt
   leave_shift_requests LeaveShiftRequest[]
 
   @@unique([organization_id, name])
+  @@unique([organization_id, entitlement_key])
   @@map("leave_types")
 }
 
@@ -322,6 +327,9 @@ model Staff {
   department      String?          // Backwards compatibility
   designation     String?
   contract_id     String? // Reference to Contract name or ID
+  /// When the current contract_id was assigned (staff create / contract change). A contract held for
+  /// fewer than 364 days is settled pro-rata when it is changed (see planContractSwitch). Server-managed.
+  contract_assigned_at DateTime?
   supervisor      String?
   
   // Professional Secondary Details
@@ -331,11 +339,35 @@ model Staff {
   role_distribution Json?      @default("{}")
   weekly_template Json?        @default("{}")
   pool_assignments Json?       @default("[]")
+  /// Copy of the contract's configuration.annualEntitlements (e.g. {"yearlyEntitledCasualLeaves": 12}),
+  /// set on create and whenever contract_id changes. Server-managed.
+  availableEntitlements Json   @default("{}") @map("available_entitlements")
+  entitlement_accruals EntitlementAccrual[]
   leave_shift_requests LeaveShiftRequest[]
   created_at      DateTime     @default(now())
   updated_at      DateTime     @updatedAt
 
   @@map("staff")
+}
+
+/// Ledger of availableEntitlements top-ups: one row per staff member, key and period.
+/// The unique constraint makes the accrual job idempotent (a period is never added twice).
+model EntitlementAccrual {
+  id              Int      @id @default(autoincrement())
+  organization_id Int
+  staff_id        Int
+  staff           Staff    @relation(fields: [staff_id], references: [id], onDelete: Cascade)
+  entitlement_key String
+  /// Start date "YYYY-MM-DD" of the monthly or yearly cycle the grant/top-up belongs to
+  period          String
+  /// GRANT = value copied from a contract during this period (baseline, no top-up); ACCRUAL = periodic top-up
+  kind            String
+  amount          Float
+  created_at      DateTime @default(now())
+
+  @@unique([staff_id, entitlement_key, period])
+  @@index([organization_id])
+  @@map("entitlement_accruals")
 }
 
 model ResourcePool {

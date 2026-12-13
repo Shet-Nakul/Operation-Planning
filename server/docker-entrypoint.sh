@@ -5,7 +5,7 @@ set -e
 echo "Applying Prisma migrations..."
 npx prisma migrate deploy
 
-echo "Seeding database from seed-new..."
+echo "Seeding database if empty..."
 node dist/db/db-starter-seed.js
 
 echo "Starting API server..."

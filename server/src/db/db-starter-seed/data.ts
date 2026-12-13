@@ -840,8 +840,54 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "name": "Vacation",
       "description": "Personal Vacation",
       "status": "ACTIVE",
+      "entitlement_key": "yearlyEntitledVacationLeaves",
+      "effective_from": "2026-01-01",
       "created_at": "2026-10-11T05:36:07.018Z",
       "updated_at": "2026-10-11T05:36:07.018Z"
+    },
+    {
+      "id": 5,
+      "organization_id": 1,
+      "name": "Annual Leave",
+      "description": "Yearly entitled leave",
+      "status": "ACTIVE",
+      "entitlement_key": "yearlyEntitledLeaves",
+      "effective_from": "2026-01-01",
+      "created_at": "2026-12-13T00:00:00.000Z",
+      "updated_at": "2026-12-13T00:00:00.000Z"
+    },
+    {
+      "id": 6,
+      "organization_id": 1,
+      "name": "Casual Leave",
+      "description": "Yearly casual leave",
+      "status": "ACTIVE",
+      "entitlement_key": "yearlyEntitledCasualLeaves",
+      "effective_from": "2026-01-01",
+      "created_at": "2026-12-13T00:00:00.000Z",
+      "updated_at": "2026-12-13T00:00:00.000Z"
+    },
+    {
+      "id": 7,
+      "organization_id": 1,
+      "name": "CM Leave",
+      "description": "Yearly CM leave",
+      "status": "ACTIVE",
+      "entitlement_key": "yearlyEntitledCMLeaves",
+      "effective_from": "2026-01-01",
+      "created_at": "2026-12-13T00:00:00.000Z",
+      "updated_at": "2026-12-13T00:00:00.000Z"
+    },
+    {
+      "id": 8,
+      "organization_id": 1,
+      "name": "Paid Leave",
+      "description": "Monthly paid leave",
+      "status": "ACTIVE",
+      "entitlement_key": "monthlyEntitledPayedLeaves",
+      "effective_from": "2026-01-01",
+      "created_at": "2026-12-13T00:00:00.000Z",
+      "updated_at": "2026-12-13T00:00:00.000Z"
     }
   ],
   "surgeryStatusCatalog": [],
@@ -1228,6 +1274,9 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
         },
         "annualEntitlements": {
           "yearlyEntitledLeaves": 25,
+          "yearlyEntitledCasualLeaves": 12,
+          "yearlyEntitledCMLeaves": 10,
+          "monthlyEntitledPayedLeaves": 2,
           "yearlyEntitledPreferredShifts": 12
         }
       },
@@ -1255,6 +1304,9 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
         "activeDaysPerWeek": 5,
         "annualEntitlements": {
           "yearlyLeaves": 28,
+          "yearlyEntitledCasualLeaves": 12,
+          "yearlyEntitledCMLeaves": 10,
+          "monthlyEntitledPayedLeaves": 2,
           "preferredShiftsPerYear": 12
         }
       },
@@ -1338,6 +1390,9 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
         },
         "annualEntitlements": {
           "yearlyEntitledLeaves": 25,
+          "yearlyEntitledCasualLeaves": 12,
+          "yearlyEntitledCMLeaves": 10,
+          "monthlyEntitledPayedLeaves": 2,
           "yearlyEntitledPreferredShifts": 12
         }
       },

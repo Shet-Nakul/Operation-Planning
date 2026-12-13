@@ -17,11 +17,20 @@ const members = [
 ];
 let requests;
 let rosterJobs;
-const hydrate = request => ({ ...request, staff: members.find(member => member.id === request.staff_id), leave_type: request.leave_type_id ? { id: 1, name: 'Vacation' } : null });
+const hydrate = request => ({ ...request, staff: members.find(member => member.id === request.staff_id), leave_type: request.leave_type_id ? { id: 1, name: 'Vacation', entitlement_key: 'yearlyEntitledVacationLeaves' } : null });
 
 beforeEach(() => {
   requests = [];
   rosterJobs = [];
+  for (const member of members) member.availableEntitlements = {};
+  prisma.$transaction = async fn => fn(prisma);
+  prisma.$queryRaw = async () => [];
+  prisma.staff.findUniqueOrThrow = async ({ where }) => {
+    const member = members.find(item => item.id === where.id);
+    if (!member) throw new Error('not found');
+    return member;
+  };
+  prisma.staff.update = async ({ where, data }) => Object.assign(members.find(item => item.id === where.id), data);
   scheduling.queueSwapRostering = job => rosterJobs.push(job);
   prisma.user.findFirst = async ({ where }) => accounts.find(account => {
     if (where.organization_id !== account.organization_id) return false;
@@ -30,7 +39,7 @@ beforeEach(() => {
   prisma.user.findMany = async () => accounts;
   prisma.staff.findMany = async ({ where }) => members.filter(member => member.organization_id === where.organization_id && (!where.OR || where.OR.some(condition => member.id === condition.id || member.staff_id === condition.staff_id || member.name === condition.name || member.email === condition.email?.equals)));
   prisma.staff.findUnique = async ({ where }) => members.find(member => member.staff_id === where.staff_id);
-  prisma.leaveType.findFirst = async ({ where }) => where.name === 'Vacation' ? { id: 1, name: 'Vacation' } : null;
+  prisma.leaveType.findFirst = async ({ where }) => where.entitlement_key === 'yearlyEntitledVacationLeaves' ? { id: 1, name: 'Vacation', entitlement_key: 'yearlyEntitledVacationLeaves' } : null;
   prisma.shift.findMany = async () => [{ alias: 'E' }];
   prisma.leaveShiftRequest.create = async ({ data }) => {
     const created = { ...data, id: requests.length + 1, created_at: new Date(), updated_at: new Date() };
@@ -63,7 +72,7 @@ async function invoke(handler, userId = 1, body = {}, query = {}, organizationId
   return response;
 }
 
-const leave = { staff_id: 'STAFF-001', request_category: 'LEAVE', leave_type_name: 'Vacation', start_date: '2026-11-12', end_date: '2026-11-14', reason: 'Family event' };
+const leave = { staff_id: 'STAFF-001', request_category: 'LEAVE', leave_type_key: 'yearlyEntitledVacationLeaves', start_date: '2026-11-12', end_date: '2026-11-14', reason: 'Family event' };
 
 test('submits pending leave, ignores spoofed reviewers, and reloads saved requests', async () => {
   const submitted = await invoke(workflow.createStaffRequest, 1, { ...leave, metadata: { supervisor_user_ids: [3] } });
@@ -96,7 +105,7 @@ test('only the supervisor can approve; repeated decisions fail', async () => {
 });
 
 test('preserves the shift-off alias and supports supervisor rejection', async () => {
-  const submitted = await invoke(workflow.createStaffRequest, 1, { ...leave, request_category: 'SHIFT', leave_type_name: undefined, shift: 'O' });
+  const submitted = await invoke(workflow.createStaffRequest, 1, { ...leave, request_category: 'SHIFT', leave_type_key: undefined, shift: 'O' });
   assert.equal(submitted.code, 201);
   assert.equal(submitted.body.data.shift, 'O');
   assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' })).code, 200);
@@ -170,7 +179,7 @@ test('reassigned pending requests route only to the current supervisor', async (
   }
 });
 
-const swap = { ...leave, request_category: 'SHIFT', leave_type_name: undefined, shift: 'E', swap: { target_staff_id: 'STAFF-002', preferred_shift: 'O' } };
+const swap = { ...leave, request_category: 'SHIFT', leave_type_key: undefined, shift: 'E', swap: { target_staff_id: 'STAFF-002', preferred_shift: 'O' } };
 const admin = { id: 4, organization_id: 5, email: 'admin@example.test', is_active: true, role: { name: 'ADMIN' } };
 
 function enableSwapAdmins(admins = [admin]) {
@@ -302,4 +311,66 @@ test('pending swaps follow a reassigned supervisor instead of stale routing meta
   } finally {
     members[0].supervisor = originalSupervisor;
   }
+});
+test('approving leave deducts its days from the staff availableEntitlements', async () => {
+  members[0].availableEntitlements = { yearlyEntitledVacationLeaves: 5, yearlyEntitledCasualLeaves: 12 };
+  await invoke(workflow.createStaffRequest, 1, leave); // 2026-11-12..14 = 3 days
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
+  assert.deepEqual(members[0].availableEntitlements, { yearlyEntitledVacationLeaves: 2, yearlyEntitledCasualLeaves: 12 });
+  assert.deepEqual(requests[0].metadata.entitlement_deduction, { applied: true, key: 'yearlyEntitledVacationLeaves', days: 3, before: 5, after: 2 });
+});
+
+test('a key used up to 0 is removed when the current contract does not have it, kept when it does', async () => {
+  const originalFindFirst = prisma.contract.findFirst;
+  try {
+    members[0].contract_id = 'C-1';
+    for (const [contractKeys, expected] of [
+      [{ yearlyEntitledCasualLeaves: 12 }, { yearlyEntitledCasualLeaves: 12 }],
+      [{ yearlyEntitledCasualLeaves: 12, yearlyEntitledVacationLeaves: 3 }, { yearlyEntitledVacationLeaves: 0, yearlyEntitledCasualLeaves: 12 }],
+    ]) {
+      requests = [];
+      prisma.contract.findFirst = async () => ({ configuration: { annualEntitlements: contractKeys } });
+      members[0].availableEntitlements = { yearlyEntitledVacationLeaves: 3, yearlyEntitledCasualLeaves: 12 };
+      await invoke(workflow.createStaffRequest, 1, leave); // 3 days
+      assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
+      assert.deepEqual(members[0].availableEntitlements, expected);
+    }
+  } finally {
+    prisma.contract.findFirst = originalFindFirst;
+    delete members[0].contract_id;
+  }
+});
+
+test('approval is refused when the leave balance is too low, and nothing changes', async () => {
+  members[0].availableEntitlements = { yearlyEntitledVacationLeaves: 2 };
+  await invoke(workflow.createStaffRequest, 1, leave); // needs 3
+  const response = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
+  assert.equal(response.code, 409);
+  assert.match(response.body.error, /yearlyEntitledVacationLeaves.*3 day\(s\).*only 2/);
+  assert.equal(requests[0].status, 'PENDING');
+  assert.deepEqual(members[0].availableEntitlements, { yearlyEntitledVacationLeaves: 2 });
+  // Rejecting is still possible.
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' })).code, 200);
+});
+
+test('approving a preferred-shift request uses one preferred-shift credit per day', async () => {
+  members[0].availableEntitlements = { yearlyEntitledPreferredShifts: 12, yearlyEntitledVacationLeaves: 5 };
+  await invoke(workflow.createStaffRequest, 1, { ...leave, request_category: 'SHIFT', leave_type_key: undefined, shift: 'E' }); // 3 days
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
+  assert.deepEqual(members[0].availableEntitlements, { yearlyEntitledPreferredShifts: 9, yearlyEntitledVacationLeaves: 5 });
+});
+
+test('leave whose key the staff member does not have is approved without a deduction', async () => {
+  members[0].availableEntitlements = { yearlyEntitledCasualLeaves: 12 };
+  await invoke(workflow.createStaffRequest, 1, leave);
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
+  assert.deepEqual(members[0].availableEntitlements, { yearlyEntitledCasualLeaves: 12 });
+  assert.deepEqual(requests[0].metadata.entitlement_deduction, { applied: false, key: 'yearlyEntitledVacationLeaves', days: 3, reason: 'not-tracked' });
+});
+
+test('rejecting a request does not change availableEntitlements', async () => {
+  members[0].availableEntitlements = { yearlyEntitledVacationLeaves: 5 };
+  await invoke(workflow.createStaffRequest, 1, leave);
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' })).code, 200);
+  assert.deepEqual(members[0].availableEntitlements, { yearlyEntitledVacationLeaves: 5 });
 });

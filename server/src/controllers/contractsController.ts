@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
+import { contractConfigurationSchema } from '../utils/annualEntitlements';
 import logger from '../config/logger';
 import { generateContractId } from '../utils/generateContractId';
 import { getOrgFilter } from '../utils/getOrgFilter';
@@ -12,7 +13,7 @@ const contractSchema = z.object({
   type: z.enum(['STATIC', 'DYNAMIC']),
   status: z.string().optional(),
   staff_tags: z.array(z.string()).optional(),
-  configuration: z.any().optional(),
+  configuration: contractConfigurationSchema.optional(),
   global_settings: z.any().optional(),
   metadata: z.any().optional(),
 });

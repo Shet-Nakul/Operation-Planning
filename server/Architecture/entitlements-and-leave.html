@@ -484,6 +484,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td><code>POST /api/staff</code> · <code>PUT /api/staff/{id}</code></td><td>Response carries <code>availableEntitlements</code> (read-only)</td><td>—</td></tr>
       <tr><td><code>POST /api/staff-requests</code></td><td><code>leave_type_name</code> → <code>leave_type_key</code>; examples for LEAVE / SHIFT / swap; responses include <code>leave_type_key</code> + <code>leave_type_name</code></td><td>400 missing / unknown key</td></tr>
       <tr><td><code>PUT /api/staff-requests/{id}</code></td><td>Body is exactly <code>{status}</code>; approval deducts; outcome in <code>metadata.entitlement_deduction</code></td><td>409 insufficient balance</td></tr>
+      <tr><td><code>GET/PUT/DELETE /api/staff-requests/{id}</code></td><td>Request <code>id</code> is now a database-generated UUID string (was an integer). Rows created before the switch keep their old number in <code>metadata.legacy_id</code>. Swap-rostering jobs carry the UUID as <code>requestId</code>.</td><td>400 id is not a UUID</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -509,6 +510,8 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td><code>20261213030000_staff_available_entitlements</code></td><td>Renames it to <code>available_entitlements</code>; verbatim copy of each contract</td></tr>
       <tr><td><code>20261213040000_entitlement_accruals</code></td><td><code>leave_types.effective_from</code> (1 Jan), ledger table, baseline GRANT rows for current periods</td></tr>
       <tr><td><code>20261213050000_monthly_accrual_period_dates</code></td><td>Monthly ledger periods <code>YYYY-MM</code> → <code>YYYY-MM-01</code></td></tr>
+      <tr><td><code>20261213060000_staff_contract_assigned_at</code></td><td><code>staff.contract_assigned_at</code>, backfilled from <code>created_at</code>; drives the &lt; 364-day settlement on a contract change</td></tr>
+      <tr><td><code>20261215040000_staff_request_uuid_id</code></td><td><code>leave_shift_requests.id</code> integer → UUID (<code>gen_random_uuid()</code>); old id copied to <code>metadata.legacy_id</code> first</td></tr>
     </tbody>
   </table></div>
 </section>

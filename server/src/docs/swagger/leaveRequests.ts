@@ -35,7 +35,7 @@ const leaveTypeExample = {
 
 /** A request as every staff-request endpoint returns it (formatStaffRequest). */
 const staffRequestExample = {
-  id: 12,
+  id: '5b1e9c2a-4f3d-4a8e-9d17-0c6f2a8b3e41',
   staff_name: 'Nurse Ava Chen',
   staff_department: 'Surgery',
   staff_designation: 'Charge Nurse',
@@ -83,6 +83,10 @@ const staffRequestFieldNotes =
   'Approved non-swap requests carry `metadata.entitlement_deduction` (see PUT).';
 
 const idParam: OpenAPIV3.ParameterObject = { name: 'id', in: 'path', required: true, schema: { type: 'number' } };
+const requestIdParam: OpenAPIV3.ParameterObject = {
+  name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' },
+  example: '5b1e9c2a-4f3d-4a8e-9d17-0c6f2a8b3e41', description: 'Staff request id (UUID)',
+};
 
 export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
   '/api/catalogs/leave_types': {
@@ -392,7 +396,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   staffRequestExample,
                   {
                     ...staffRequestExample,
-                    id: 13,
+                    id: 'd04a7e63-91b2-4c5f-8a3e-7f19b6c2d580',
                     request_category: 'SHIFT',
                     leave_type_key: null,
                     leave_type_name: null,
@@ -422,7 +426,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
       tags: ['StaffRequests'],
       summary: 'Get Leave/Shift Request By ID',
       description: 'Visible to the requester, its reviewers and admins. ' + staffRequestFieldNotes,
-      parameters: [idParam],
+      parameters: [requestIdParam],
       responses: {
         200: { description: 'Success', content: { 'application/json': { example: { success: true, data: approvedLeaveExample } } } },
         403: { description: 'Insufficient permissions' },
@@ -446,7 +450,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
         '- `{ applied: false, key: null, days, reason: "not-applicable" }`: shift swap\n\n' +
         'If the deduction brings the key to 0 and the staff member\'s current contract doesn\'t have that key, the key is removed from ' +
         '`availableEntitlements`. Rejecting never changes balances.',
-      parameters: [idParam],
+      parameters: [requestIdParam],
       requestBody: {
         content: {
           'application/json': {
@@ -525,7 +529,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
       tags: ['StaffRequests'],
       summary: 'Withdraw a Pending Leave/Shift Request',
       description: 'Only the requester can withdraw, and only while the request is PENDING. Balances are not affected.',
-      parameters: [idParam],
+      parameters: [requestIdParam],
       responses: {
         204: { description: 'Withdrawn' },
         403: { description: 'Only the requester may withdraw a pending request' },

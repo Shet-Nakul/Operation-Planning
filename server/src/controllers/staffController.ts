@@ -4,9 +4,26 @@ import { z } from 'zod';
 import logger from '../config/logger';
 import { generateStaffId } from '../utils/generateStaffId';
 import { resolveDepartmentName } from '../utils/resolveDepartmentName';
+import { resolveWardName } from '../utils/resolveWardName';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
 import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
+import { provisionStaffUserSafe } from '../services/staffUserProvisioning';
+import { entitlementsForContract } from '../services/staffEntitlements';
+import { ContractSwitchPlan, leaveTypesByKey, planContractSwitch, prorateFirstGrant, recordEntitlementGrant } from '../services/entitlementPeriods';
 import { getOrgFilter } from '../utils/getOrgFilter';
+import { SUPER_ADMIN_ROLE } from '../middlewares/auth';
+
+/** null if the ward is fine (or none was given); otherwise the 400 error message. */
+async function checkWardInOrganization(wardId: number | null | undefined, organizationId: number): Promise<string | null> {
+  if (wardId === null || wardId === undefined) return null;
+  const ward = await prisma.ward.findUnique({ where: { id: wardId }, select: { organization_id: true } });
+  return ward && ward.organization_id === organizationId ? null : `ward_id ${wardId} does not exist in this organization`;
+}
+
+function canAccessOrganization(req: Request, organizationId: number): boolean {
+  const user = (req as any).user;
+  return user?.role === SUPER_ADMIN_ROLE || user?.organization_id === organizationId;
+}
 
 const nameRegex = /^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]{0,98}[\p{L}\p{M}]$/u;
 const nameValidationMessage = 'Name must start and end with a letter, can include spaces, apostrophes, periods, and dashes, and be between 2-100 characters long.';
@@ -47,7 +64,9 @@ const staffSchema = z.object({
     profile_picture: z.string().optional(),
   }),
   professional_primary_details: z.object({
-    department_id: z.number().optional(),
+    // Both optional; null on update clears it (staff can have no department and/or no ward).
+    department_id: z.number().nullable().optional(),
+    ward_id: z.number().nullable().optional(),
     designation: z.string().optional(),
     contract_id: z.string().optional(),
     supervisor: z.string().optional(),
@@ -115,6 +134,9 @@ export async function createStaff(req: Request, res: Response) {
     const nextNumber = maxNumber + 1;
     const staff_id = generateStaffId(validatedData.personal_details.name, nextNumber);
 
+    const wardError = await checkWardInOrganization(validatedData.professional_primary_details.ward_id, validatedData.organization_id);
+    if (wardError) return res.status(400).json({ error: wardError });
+
     const staff = await prisma.staff.create({
       data: {
         organization_id: validatedData.organization_id,
@@ -125,10 +147,19 @@ export async function createStaff(req: Request, res: Response) {
         email: validatedData.personal_details.email,
         profile_picture: validatedData.personal_details.profile_picture,
         
-        department_id: validatedData.professional_primary_details.department_id,
+        department_id: validatedData.professional_primary_details.department_id ?? null,
         department: await resolveDepartmentName(validatedData.professional_primary_details.department_id),
+        ward_id: validatedData.professional_primary_details.ward_id ?? null,
+        ward: await resolveWardName(validatedData.professional_primary_details.ward_id),
         designation: validatedData.professional_primary_details.designation,
         contract_id: validatedData.professional_primary_details.contract_id,
+        contract_assigned_at: validatedData.professional_primary_details.contract_id ? new Date() : null,
+        // First grant: yearly values pro-rated for the months left until the next yearly top-up.
+        availableEntitlements: await prorateFirstGrant(
+          prisma,
+          validatedData.organization_id,
+          await entitlementsForContract(validatedData.organization_id, validatedData.professional_primary_details.contract_id),
+        ),
         supervisor: validatedData.professional_primary_details.supervisor,
         
         skills: validatedData.professional_secondary_details.skills || [],
@@ -140,8 +171,11 @@ export async function createStaff(req: Request, res: Response) {
       },
     });
     
+    // The copied values are this period's entitlement; the first top-up is the next period.
+    await recordEntitlementGrant(prisma, staff, staff.availableEntitlements as Record<string, number>);
     markPlanningDirty(staff.organization_id);
     markSchedulingDirty(staff.organization_id);
+    await provisionStaffUserSafe(staff);
     res.status(201).json({ success: true, data: staff, message: 'Staff member created successfully' });
   } catch (err: any) {
     logger.error('Error in createStaff', err);
@@ -171,6 +205,7 @@ export async function getStaffById(req: Request, res: Response) {
       where: { id: Number(id) },
     });
     if (!staff) return res.status(404).json({ error: 'Staff member not found' });
+    if (!canAccessOrganization(req, staff.organization_id)) return res.status(403).json({ error: 'Staff access denied' });
     res.json({ success: true, data: staff });
   } catch (err: any) {
     logger.error('Error in getStaffById', err);
@@ -188,6 +223,7 @@ export async function updateStaff(req: Request, res: Response) {
       where: { id: Number(id) },
     });
     if (!existingStaff) return res.status(404).json({ error: 'Staff member not found' });
+    if (!canAccessOrganization(req, existingStaff.organization_id)) return res.status(403).json({ error: 'Staff access denied' });
 
     const normalizedWeeklyTemplate = await normalizeWeeklyTemplateShifts(
       existingStaff.organization_id,
@@ -196,6 +232,7 @@ export async function updateStaff(req: Request, res: Response) {
 
     // Flatten updated data for Prisma
     const updateData: any = {};
+    let contractChange: string | null = null; // new contract_id, when it changes
     
     if (validatedData.personal_details) {
       if (validatedData.personal_details.name) updateData.name = validatedData.personal_details.name;
@@ -210,8 +247,19 @@ export async function updateStaff(req: Request, res: Response) {
         updateData.department_id = validatedData.professional_primary_details.department_id;
         updateData.department = await resolveDepartmentName(validatedData.professional_primary_details.department_id);
       }
+      if (validatedData.professional_primary_details.ward_id !== undefined) {
+        const wardError = await checkWardInOrganization(validatedData.professional_primary_details.ward_id, existingStaff.organization_id);
+        if (wardError) return res.status(400).json({ error: wardError });
+        updateData.ward_id = validatedData.professional_primary_details.ward_id;
+        updateData.ward = await resolveWardName(validatedData.professional_primary_details.ward_id);
+      }
       if (validatedData.professional_primary_details.designation) updateData.designation = validatedData.professional_primary_details.designation;
-      if (validatedData.professional_primary_details.contract_id) updateData.contract_id = validatedData.professional_primary_details.contract_id;
+      const newContractId = validatedData.professional_primary_details.contract_id;
+      if (newContractId) {
+        updateData.contract_id = newContractId;
+        // New contract -> availableEntitlements are settled in the transaction below (planContractSwitch).
+        if (newContractId !== existingStaff.contract_id) contractChange = newContractId;
+      }
       if (validatedData.professional_primary_details.supervisor) updateData.supervisor = validatedData.professional_primary_details.supervisor;
     }
     
@@ -224,13 +272,54 @@ export async function updateStaff(req: Request, res: Response) {
       if (validatedData.professional_secondary_details.pool_assignments) updateData.pool_assignments = validatedData.professional_secondary_details.pool_assignments;
     }
 
-    const staff = await prisma.staff.update({
-      where: { id: Number(id) },
-      data: updateData,
-    });
+    let switchPlan: ContractSwitchPlan | null = null;
+    const staff = contractChange
+      ? await (async () => {
+          const [oldValues, newValues] = await Promise.all([
+            entitlementsForContract(existingStaff.organization_id, existingStaff.contract_id),
+            entitlementsForContract(existingStaff.organization_id, contractChange),
+          ]);
+          return prisma.$transaction(async (tx) => {
+            // Same lock as leave approval / top-ups, so the balance can't change underneath us.
+            await tx.$queryRaw`SELECT id FROM "staff" WHERE id = ${existingStaff.id} FOR UPDATE`;
+            const locked = await tx.staff.findUniqueOrThrow({
+              where: { id: existingStaff.id },
+              select: { availableEntitlements: true, contract_assigned_at: true, created_at: true },
+            });
+            const types = await leaveTypesByKey(tx, existingStaff.organization_id);
+            const today = new Date();
+            const ledger = await tx.entitlementAccrual.findMany({
+              where: { staff_id: existingStaff.id, entitlement_key: { in: Object.keys(oldValues) } },
+              select: { entitlement_key: true, period: true },
+            });
+            switchPlan = planContractSwitch({
+              current: locked.availableEntitlements,
+              oldValues,
+              newValues,
+              assignedAt: locked.contract_assigned_at ?? locked.created_at,
+              today,
+              types,
+              grantedThisCycle: new Set(ledger.map((r) => `${r.entitlement_key}|${r.period}`)),
+            });
+            const updated = await tx.staff.update({
+              where: { id: existingStaff.id },
+              data: { ...updateData, availableEntitlements: switchPlan.entitlements, contract_assigned_at: today },
+            });
+            // What the new contract added counts as this period's entitlement (0 for monthly keys,
+            // which marks the period as done so the new monthly value starts next period).
+            await recordEntitlementGrant(tx, updated, switchPlan.granted, today);
+            return updated;
+          });
+        })()
+      : await prisma.staff.update({ where: { id: Number(id) }, data: updateData });
+    if (switchPlan) {
+      const plan = switchPlan as ContractSwitchPlan;
+      logger.info(`Contract change for staff ${staff.staff_id} (${plan.mode})`, { clawedBack: plan.clawedBack, granted: plan.granted });
+    }
     
     markPlanningDirty(staff.organization_id);
     markSchedulingDirty(staff.organization_id);
+    await provisionStaffUserSafe(staff);
     res.json({ success: true, data: staff, message: 'Staff member updated successfully' });
   } catch (err: any) {
     logger.error('Error in updateStaff', err);
@@ -250,6 +339,7 @@ export async function deleteStaff(req: Request, res: Response) {
       where: { id: Number(id) },
     });
     if (!existingStaff) return res.status(404).json({ error: 'Staff member not found' });
+    if (!canAccessOrganization(req, existingStaff.organization_id)) return res.status(403).json({ error: 'Staff access denied' });
     
     await prisma.staff.delete({
       where: { id: Number(id) },

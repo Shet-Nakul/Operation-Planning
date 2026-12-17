@@ -79,6 +79,9 @@ export async function seedContracts(prisma: PrismaClient): Promise<void> {
         },
         "annualEntitlements": {
           "yearlyEntitledLeaves": 25,
+          "yearlyEntitledCasualLeaves": 12,
+          "yearlyEntitledCMLeaves": 10,
+          "monthlyEntitledPayedLeaves": 2,
           "yearlyEntitledPreferredShifts": 12
         }
       },
@@ -109,6 +112,9 @@ export async function seedContracts(prisma: PrismaClient): Promise<void> {
         "activeDaysPerWeek": 5,
         "annualEntitlements": {
           "yearlyLeaves": 28,
+          "yearlyEntitledCasualLeaves": 12,
+          "yearlyEntitledCMLeaves": 10,
+          "monthlyEntitledPayedLeaves": 2,
           "preferredShiftsPerYear": 12
         }
       },
@@ -195,6 +201,9 @@ export async function seedContracts(prisma: PrismaClient): Promise<void> {
         },
         "annualEntitlements": {
           "yearlyEntitledLeaves": 25,
+          "yearlyEntitledCasualLeaves": 12,
+          "yearlyEntitledCMLeaves": 10,
+          "monthlyEntitledPayedLeaves": 2,
           "yearlyEntitledPreferredShifts": 12
         }
       },

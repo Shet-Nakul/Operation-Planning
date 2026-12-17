@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Entitlements &amp; Leave — Hospital Scheduling System</title>
+<style>
+:root{
+  --bg:#0b0f1a;--surf:#111827;--s2:#1a2235;--s3:#1e293b;
+  --bdr:#1e2d45;--bdr2:#2d3f58;
+  --text:#e2e8f0;--muted:#64748b;--dim:#94a3b8;
+  --org:#38bdf8;--access:#a78bfa;--cat:#34d399;--con:#fb923c;
+  --dept:#fbbf24;--staff:#60a5fa;--hr:#818cf8;--phys:#f472b6;
+  --renew:#e879f9;--nonr:#f97316;--surg:#f87171;--out:#4ade80;
+  --mono:ui-monospace,'Cascadia Code',Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);font-size:13.5px;line-height:1.7}
+
+/* shell */
+.shell{display:flex;min-height:100vh}
+.sidebar{width:220px;flex-shrink:0;position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--surf);border-right:1px solid var(--bdr);padding:22px 0 40px;scrollbar-width:thin}
+.sb-logo{padding:0 16px 14px;border-bottom:1px solid var(--bdr);margin-bottom:10px}
+.sb-logo-t{font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.sb-logo-s{font-size:9.5px;color:var(--muted);opacity:.5;margin-top:2px}
+.sb-grp{font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:10px 16px 3px;opacity:.45}
+.sb-link{display:flex;align-items:center;gap:7px;padding:4px 16px;font-size:11.5px;color:var(--dim);text-decoration:none;border-left:2px solid transparent;transition:all .1s}
+.sb-link:hover,.sb-link.active{color:var(--text);background:var(--s2)}
+.sb-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+@media(max-width:840px){.sidebar{display:none}}
+
+.content{flex:1;min-width:0;padding:44px 5vw 100px}
+
+/* hero */
+.hero{margin-bottom:52px;padding-bottom:36px;border-bottom:1px solid var(--bdr)}
+.eyebrow{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.hero h1{font-size:28px;font-weight:800;letter-spacing:-.4px;line-height:1.15;margin-bottom:10px}
+.hero h1 span{color:var(--org)}
+.hero p{font-size:13.5px;color:var(--dim);max-width:640px;line-height:1.65}
+
+/* section */
+.sec{margin-bottom:56px;scroll-margin-top:28px}
+.sec-hd{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid var(--bdr)}
+.sec-badge{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;flex-shrink:0}
+.sec-label{font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;margin-bottom:1px}
+.sec-title{font-size:19px;font-weight:800;letter-spacing:-.3px}
+.sec-desc{font-size:12px;color:var(--dim);margin-top:2px}
+hr.divider{border:none;border-top:1px solid var(--bdr);margin:48px 0}
+
+/* grid — max 2 cols, min 1, always fills full width; single card auto-expands */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:10px}
+.grid.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.grid.single{grid-template-columns:1fr}
+
+/* card */
+.card{background:var(--surf);border:1px solid var(--bdr);border-radius:8px;overflow:hidden}
+.card-hd{padding:10px 13px 9px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card-name{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+.card-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.card-tbl{font-family:var(--mono);font-size:9.5px;color:var(--muted);background:var(--s2);padding:1px 6px;border-radius:4px;border:1px solid var(--bdr);white-space:nowrap}
+.card-body{padding:11px 13px}
+
+/* fields */
+.fl{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
+.fr{display:flex;align-items:baseline;gap:7px}
+.fn{font-family:var(--mono);font-size:10.5px;color:var(--org);white-space:nowrap;min-width:140px;flex-shrink:0}
+.fv{font-size:11.5px;color:var(--dim);line-height:1.4}
+code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;border-radius:3px;color:var(--text);border:1px solid var(--bdr)}
+
+/* feature / limitation / usage */
+.fb{border-left:2px solid;border-radius:0 5px 5px 0;padding:8px 11px;margin-top:8px;font-size:11.5px;color:var(--dim);line-height:1.55}
+.fb strong{color:var(--text);font-weight:600}
+.lim{background:rgba(248,113,113,.07);border-color:var(--surg)}
+.use{background:rgba(74,222,128,.07);border-color:var(--out)}
+.feat{background:rgba(56,189,248,.07);border-color:var(--org)}
+.warn{background:rgba(251,146,60,.08);border-color:var(--con)}
+
+/* rel pills */
+.rels{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.rel{font-size:10px;padding:2px 7px;border-radius:10px;border:1px solid;display:inline-flex;align-items:center;gap:3px}
+.rel-card{font-size:9px;background:rgba(100,116,139,.08);color:var(--muted);padding:1px 5px;border-radius:4px;border:1px solid var(--bdr);font-family:var(--mono)}
+
+/* relations table */
+.rtable{width:100%;border-collapse:collapse;font-size:11.5px;margin:10px 0}
+.rtable th{text-align:left;padding:5px 10px;font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--bdr)}
+.rtable td{padding:7px 10px;border-bottom:1px solid var(--bdr);vertical-align:top}
+.rtable tr:last-child td{border-bottom:none}
+.rtable tr:hover td{background:var(--s2)}
+.pill{display:inline-block;font-size:9.5px;font-weight:800;padding:1px 7px;border-radius:8px;white-space:nowrap}
+.p11{background:rgba(167,139,250,.12);color:var(--access)}
+.p1n{background:rgba(56,189,248,.12);color:var(--org)}
+.pnn{background:rgba(251,191,36,.12);color:var(--dept)}
+.pn1{background:rgba(52,211,153,.12);color:var(--cat)}
+
+/* child indent */
+.child{border-left:2px solid var(--bdr);margin-left:14px;padding-left:14px;margin-top:10px}
+.child-lbl{font-size:11.5px;font-weight:700;margin-bottom:5px}
+
+/* ── VISUAL TREE ── */
+#tree-wrap{background:var(--surf);border:1px solid var(--bdr);border-radius:10px;overflow:auto;margin-bottom:52px;padding:20px 0 10px;position:relative}
+#tree-wrap svg{display:block;margin:0 auto}
+</style>
+
+<style>
+/* page-specific */
+.flow-wrap{background:var(--surf);border:1px solid var(--bdr);border-radius:10px;overflow:auto;padding:16px 0}
+.flow-wrap svg{display:block;margin:0 auto}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.ok{color:var(--out);font-weight:700}
+.bad{color:var(--surg);font-weight:700}
+.tag{display:inline-block;font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:8px;white-space:nowrap}
+.t-ok{background:rgba(74,222,128,.12);color:var(--out)}
+.t-lim{background:rgba(248,113,113,.12);color:var(--surg)}
+.t-note{background:rgba(251,191,36,.12);color:var(--dept)}
+.grp-row td{background:var(--s2);font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.where{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+/* simulator */
+.sim{background:var(--surf);border:1px solid var(--bdr);border-radius:10px;padding:16px}
+.sim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;margin-bottom:12px}
+.sim label{display:flex;flex-direction:column;gap:3px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.sim input,.sim select{font:inherit;font-size:12px;text-transform:none;letter-spacing:0;font-weight:400;background:var(--s2);color:var(--text);border:1px solid var(--bdr2);border-radius:5px;padding:5px 7px}
+.sim input[type=checkbox]{width:16px;height:16px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}
+.presets button,.btn{font:inherit;font-size:11px;background:var(--s3);color:var(--dim);border:1px solid var(--bdr2);border-radius:14px;padding:3px 10px;cursor:pointer}
+.presets button:hover,.btn:hover{color:var(--text);border-color:var(--org)}
+.presets button.on{color:var(--bg);background:var(--org);border-color:var(--org)}
+.preset-note{font-size:11.5px;color:var(--dim);margin:-6px 0 12px;min-height:18px}
+#sim-chart{width:100%;height:220px;display:block;background:var(--bg);border:1px solid var(--bdr);border-radius:8px;margin-bottom:12px}
+.ev td{font-size:11.5px}
+.ev .d{font-family:var(--mono);font-size:10.5px;white-space:nowrap}
+.ev .plus{color:var(--out);font-weight:700}
+.ev .minus{color:var(--con);font-weight:700}
+.ev .skip{color:var(--muted)}
+.ev .blk{color:var(--surg);font-weight:700}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--dim);margin-bottom:6px}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.sim-scroll{max-height:420px;overflow:auto;border:1px solid var(--bdr);border-radius:8px}
+.sim-scroll .rtable{margin:0}
+.sim-scroll thead th{position:sticky;top:0;background:var(--surf)}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<nav class="sidebar">
+  <div class="sb-logo">
+    <div class="sb-logo-t">Entitlements &amp; Leave</div>
+    <div class="sb-logo-s">Hospital Scheduling System</div>
+  </div>
+  <div class="sb-grp">Overview</div>
+  <a class="sb-link" href="#flow"><span class="sb-dot" style="background:var(--org)"></span>Data Flow</a>
+  <a class="sb-link" href="#keys"><span class="sb-dot" style="background:var(--con)"></span>Entitlement Keys</a>
+  <a class="sb-link" href="#lifecycle"><span class="sb-dot" style="background:var(--staff)"></span>Lifecycle Rules</a>
+  <div class="sb-grp">Explore</div>
+  <a class="sb-link" href="#sim"><span class="sb-dot" style="background:var(--out)"></span>Balance Simulator</a>
+  <a class="sb-link" href="#edges"><span class="sb-dot" style="background:var(--surg)"></span>Edge Cases</a>
+  <div class="sb-grp">Reference</div>
+  <a class="sb-link" href="#api"><span class="sb-dot" style="background:var(--cat)"></span>API Changes</a>
+  <a class="sb-link" href="#migrations"><span class="sb-dot" style="background:var(--dept)"></span>Migrations</a>
+  <a class="sb-link" href="#dev"><span class="sb-dot" style="background:var(--access)"></span>Dev Environment</a>
+  <div class="sb-grp">Other pages</div>
+  <a class="sb-link" href="data-model.html"><span class="sb-dot" style="background:var(--muted)"></span>Data Model</a>
+  <a class="sb-link" href="payload-reference.html"><span class="sb-dot" style="background:var(--muted)"></span>Payload Reference</a>
+</nav>
+
+<main class="content">
+
+<div class="hero">
+  <div class="eyebrow">System Reference · Leave &amp; Entitlements</div>
+  <h1>Entitlements, Leave Types &amp; <span>Balance Lifecycle</span></h1>
+  <p>How a contract's <code>annualEntitlements</code> become a staff member's <code>availableEntitlements</code>, how balances grow (monthly / yearly top-ups) and shrink (approved requests), and every edge case the rules handle — or don't. The simulator below runs the same rules as the server.</p>
+</div>
+
+<!-- ═══ FLOW ═══ -->
+<section class="sec" id="flow">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(56,189,248,.12);color:var(--org)">⇢</div>
+    <div>
+      <div class="sec-label" style="color:var(--org)">Overview</div>
+      <div class="sec-title">Data Flow</div>
+      <div class="sec-desc">Green arrows add to the balance, orange arrows subtract. Dashed = lookup / governs. Every grant and top-up is written to the ledger.</div>
+    </div>
+  </div>
+  <div class="flow-wrap">
+  <svg width="1060" height="470" viewBox="0 0 1060 470" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,sans-serif">
+    <defs>
+      <marker id="ag" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4ade80"/></marker>
+      <marker id="ao" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#fb923c"/></marker>
+      <marker id="am" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#64748b"/></marker>
+    </defs>
+    <style>
+      .bx{fill:#1a2235;stroke:#2d3f58;rx:7}
+      .t1{fill:#e2e8f0;font-size:12px;font-weight:700}
+      .t2{fill:#94a3b8;font-size:9.5px;font-family:ui-monospace,monospace}
+      .lb,.lbg,.lbo{paint-order:stroke;stroke:#0f1522;stroke-width:5px;stroke-linejoin:round}
+      .lb{fill:#94a3b8;font-size:9.5px}
+      .lbg{fill:#4ade80;font-size:9.5px;font-weight:700}
+      .lbo{fill:#fb923c;font-size:9.5px;font-weight:700}
+    </style>
+
+    <!-- Contract -->
+    <rect class="bx" x="20" y="40" width="210" height="74" stroke="#fb923c"/>
+    <rect x="20" y="40" width="210" height="3" fill="#fb923c"/>
+    <text class="t1" x="34" y="64">Contract</text>
+    <text class="t2" x="34" y="82">configuration.annualEntitlements</text>
+    <text class="t2" x="34" y="98">{ yearlyEntitledLeaves: 25, … }</text>
+
+    <!-- LeaveType -->
+    <rect class="bx" x="20" y="300" width="210" height="88" stroke="#34d399"/>
+    <rect x="20" y="300" width="210" height="3" fill="#34d399"/>
+    <text class="t1" x="34" y="324">LeaveType</text>
+    <text class="t2" x="34" y="342">entitlement_key (unique / org)</text>
+    <text class="t2" x="34" y="358">effective_from  YYYY-MM-DD</text>
+    <text class="t2" x="34" y="374">status  ACTIVE | INACTIVE</text>
+
+    <!-- Staff -->
+    <rect class="bx" x="410" y="160" width="240" height="96" stroke="#60a5fa" stroke-width="2"/>
+    <rect x="410" y="160" width="240" height="3" fill="#60a5fa"/>
+    <text class="t1" x="424" y="186">Staff.availableEntitlements</text>
+    <text class="t2" x="424" y="204">server-managed JSON balance</text>
+    <text class="t2" x="424" y="220">{ yearlyEntitledLeaves: 8,</text>
+    <text class="t2" x="424" y="236">  monthlyEntitledPayedLeaves: 2 }</text>
+
+    <!-- Accrual job -->
+    <rect class="bx" x="410" y="20" width="240" height="74" stroke="#4ade80"/>
+    <rect x="410" y="20" width="240" height="3" fill="#4ade80"/>
+    <text class="t1" x="424" y="44">Accrual job</text>
+    <text class="t2" x="424" y="62">daily 00:01 UTC + at boot</text>
+    <text class="t2" x="424" y="78">+ contract value per due period</text>
+
+    <!-- Staff request -->
+    <rect class="bx" x="410" y="340" width="240" height="88" stroke="#f472b6"/>
+    <rect x="410" y="340" width="240" height="3" fill="#f472b6"/>
+    <text class="t1" x="424" y="364">Staff request → APPROVED</text>
+    <text class="t2" x="424" y="382">LEAVE: leave_type_key</text>
+    <text class="t2" x="424" y="398">SHIFT: yearlyEntitledPreferredShifts</text>
+    <text class="t2" x="424" y="414">swaps: no deduction</text>
+
+    <!-- Ledger -->
+    <rect class="bx" x="820" y="150" width="220" height="116" stroke="#fbbf24"/>
+    <rect x="820" y="150" width="220" height="3" fill="#fbbf24"/>
+    <text class="t1" x="834" y="174">entitlement_accruals</text>
+    <text class="t2" x="834" y="192">unique (staff, key, period)</text>
+    <text class="t2" x="834" y="208">GRANT   = copied from contract</text>
+    <text class="t2" x="834" y="224">ACCRUAL = periodic top-up</text>
+    <text class="t2" x="834" y="240">period = cycle start date</text>
+    <text class="t2" x="834" y="256">cascade-deleted with staff</text>
+
+    <!-- arrows -->
+    <path d="M230,70 C320,70 320,180 408,190" stroke="#4ade80" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+    <text class="lbg" x="300" y="100">create: copy, yearly pro-rated</text>
+    <path d="M230,96 C300,120 330,215 408,222" stroke="#4ade80" stroke-width="1.6" fill="none" marker-end="url(#ag)" stroke-dasharray="0"/>
+    <text class="lbg" x="236" y="150">contract change: settle + add</text>
+
+    <path d="M530,94 L530,158" stroke="#4ade80" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+    <text class="lbg" x="538" y="132">+ top-up</text>
+
+    <path d="M530,340 L530,258" stroke="#fb923c" stroke-width="1.6" fill="none" marker-end="url(#ao)"/>
+    <text class="lbo" x="538" y="304">− days (inclusive)</text>
+
+    <path d="M230,330 C330,300 330,90 408,60" stroke="#64748b" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#am)"/>
+    <text class="lb" x="250" y="262">status / effective_from</text>
+    <text class="lb" x="250" y="276">govern top-ups</text>
+    <path d="M230,370 C320,380 330,385 408,385" stroke="#64748b" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#am)"/>
+    <text class="lb" x="262" y="400">key of applied leave</text>
+
+    <path d="M652,57 C740,57 760,170 818,180" stroke="#64748b" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#am)"/>
+    <text class="lb" x="690" y="96">ACCRUAL rows</text>
+    <path d="M652,208 L818,208" stroke="#64748b" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#am)"/>
+    <text class="lb" x="672" y="200">GRANT rows</text>
+    <text class="lb" x="672" y="224">(create / change / seed)</text>
+
+    <path d="M20,114 L20,298" stroke="#64748b" stroke-width="1.2" fill="none" stroke-dasharray="4 3"/>
+    <text class="lb" x="28" y="210">keys match</text>
+    <text class="lb" x="28" y="224">by name</text>
+  </svg>
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ KEYS ═══ -->
+<section class="sec" id="keys">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(251,146,60,.12);color:var(--con)">K</div>
+    <div>
+      <div class="sec-label" style="color:var(--con)">Naming</div>
+      <div class="sec-title">Entitlement Keys</div>
+      <div class="sec-desc">One flat map of counters. The key name carries the period (yearly / monthly) and the kind (Leaves / PreferredShifts).</div>
+    </div>
+  </div>
+  <div class="kv">
+    <div class="card"><div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--con)"></span>Contract key pattern</div><span class="card-tbl">utils/annualEntitlements.ts</span></div>
+      <div class="card-body">
+        <div class="fl"><div class="fr"><span class="fn">pattern</span><span class="fv"><code>^(yearly|monthly)Entitled([A-Z][A-Za-z0-9]*)?(Leaves|PreferredShifts)$</code></span></div>
+        <div class="fr"><span class="fn">values</span><span class="fv">non-negative integers</span></div>
+        <div class="fr"><span class="fn">legacy (accepted)</span><span class="fv"><code>yearlyLeaves</code>, <code>preferredShiftsPerYear</code> — written by the static-contract screen</span></div></div>
+        <div class="fb feat">Validated on both contract endpoints (<code>/api/contracts</code> and <code>/api/catalogs/contract</code>) via <code>contractConfigurationSchema</code>. The rest of <code>configuration</code> stays free-form.</div>
+      </div></div>
+    <div class="card"><div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--cat)"></span>Examples</div><span class="card-tbl">annualEntitlements</span></div>
+      <div class="card-body"><table class="rtable">
+        <tr><td><code>yearlyEntitledLeaves</code></td><td class="ok">valid</td></tr>
+        <tr><td><code>yearlyEntitledCasualLeaves</code></td><td class="ok">valid</td></tr>
+        <tr><td><code>yearlyEntitledCMLeaves</code></td><td class="ok">valid</td></tr>
+        <tr><td><code>monthlyEntitledPayedLeaves</code></td><td class="ok">valid <span class="where">(spelling kept as requested)</span></td></tr>
+        <tr><td><code>yearlyEntitledPreferredShifts</code></td><td class="ok">valid</td></tr>
+        <tr><td><code>weeklyEntitledLeaves</code></td><td class="bad">400 — period must be yearly|monthly</td></tr>
+        <tr><td><code>yearlyEntitledCasual</code></td><td class="bad">400 — must end in Leaves|PreferredShifts</td></tr>
+        <tr><td><code>yearlyEntitledLeaves: -1</code> / <code>"25"</code></td><td class="bad">400 — non-negative integer</td></tr>
+      </table></div></div>
+    <div class="card"><div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--cat)"></span>LeaveType ↔ key</div><span class="card-tbl">leave_types</span></div>
+      <div class="card-body">
+        <div class="fl"><div class="fr"><span class="fn">entitlement_key</span><span class="fv">Same pattern, <code>…Leaves</code> suffix only. Unique per organization.</span></div>
+        <div class="fr"><span class="fn">derived from name</span><span class="fv">"Annual Leave" → <code>yearlyEntitledAnnualLeaves</code>, "CM Leave" → <code>yearlyEntitledCMLeaves</code></span></div>
+        <div class="fr"><span class="fn">effective_from</span><span class="fv">YYYY-MM-DD, default 1 Jan of the current year. Day = monthly top-up day; day+month = yearly top-up date.</span></div></div>
+        <div class="fb warn">Seeded types (org 1): Annual <code>yearlyEntitledLeaves</code>, Casual, CM, Paid <code>monthlyEntitledPayedLeaves</code>, and Vacation <code>yearlyEntitledVacationLeaves</code> — <strong>no contract has the Vacation key</strong>, so Vacation approvals deduct nothing.</div>
+      </div></div>
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ LIFECYCLE ═══ -->
+<section class="sec" id="lifecycle">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(96,165,250,.12);color:var(--staff)">⟳</div>
+    <div>
+      <div class="sec-label" style="color:var(--staff)">Behaviour</div>
+      <div class="sec-title">Lifecycle Rules</div>
+      <div class="sec-desc">Everything that changes <code>Staff.availableEntitlements</code>, in the order it happens to a staff member.</div>
+    </div>
+  </div>
+  <div style="overflow-x:auto"><table class="rtable">
+    <thead><tr><th>Event</th><th>Effect on availableEntitlements</th><th>Ledger</th><th>Code</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Staff created</strong></td><td>Copy of the contract's <code>annualEntitlements</code>. <strong>Yearly keys pro-rated</strong>: <code>round(value × monthsLeft / 12)</code>, months counted from the joining month to the next yearly top-up date. Monthly keys in full.</td><td>GRANT for the current period of each key</td><td class="where">staffController.createStaff · prorateFirstGrant</td></tr>
+      <tr><td><strong>Contract changed</strong>, old one held <strong>&lt; 364 days</strong> (since <code>contract_assigned_at</code>)</td><td>Each yearly key of the old contract granted this cycle returns its unearned part, <code>round(old × monthsLeft / 12)</code>, floored at 0 (10/year, 6 months, 2 used: 8 → 3). Then the new contract's yearly keys are added <strong>pro-rated</strong> the same way. Keys the new contract lacks keep the reduced balance, or are <strong>removed once it is 0</strong>.</td><td rowspan="2">GRANT of the added amount (skipped if the period already has a row); monthly keys get a 0 GRANT</td><td class="where" rowspan="2">staffController.updateStaff · planContractSwitch (one transaction, staff row locked)</td></tr>
+      <tr><td><strong>Contract changed</strong>, old one held <strong>≥ 364 days</strong> (or none before)</td><td>Nothing returned; new yearly values added in full (12 + 10 = 22). If there was no contract before, they're pro-rated like a joiner's. In both cases <strong>monthly keys are not added</strong>: the new monthly value starts at the next top-up.</td></tr>
+      <tr><td>Other staff updates / same contract re-sent</td><td>No change</td><td>—</td><td class="where">updateStaff</td></tr>
+      <tr><td><strong>Monthly top-up</strong></td><td>+ current contract value (<strong>only keys in both the contract and the staff balance</strong>), once per month on the leave type's <code>effective_from</code> day (1st if no leave type; 29–31 clamp to month end). <strong>Skipped for good</strong> if that date is &lt; 28 days after joining.</td><td>ACCRUAL</td><td class="where">entitlementAccrual · monthlyTopUpAllowed</td></tr>
+      <tr><td><strong>Yearly top-up</strong></td><td>+ current contract value (<strong>only keys in both the contract and the staff balance</strong>), once a year on <code>effective_from</code> day+month (1 Jan if no leave type; 29 Feb → 28 Feb). Added to what's left — no reset, no cap.</td><td>ACCRUAL</td><td class="where">entitlementAccrual · currentPeriod</td></tr>
+      <tr><td><strong>Request approved</strong></td><td>− inclusive calendar days. LEAVE → its <code>entitlement_key</code>; SHIFT (non-swap) → <code>yearlyEntitledPreferredShifts</code> (or legacy <code>preferredShiftsPerYear</code>). Too little → 409, nothing changes. Key missing → approved, no deduction. Reaches 0 and not in the current contract → key removed.</td><td>— (outcome in request <code>metadata.entitlement_deduction</code>)</td><td class="where">updateStaffRequest · planEntitlementDeduction</td></tr>
+      <tr><td>Request rejected / withdrawn (pending)</td><td>No change</td><td>—</td><td class="where">updateStaffRequest · deleteStaffRequest</td></tr>
+      <tr><td>Contract edited</td><td><strong>No change</strong> to its staff. New/changed values only take effect at the next top-up (top-ups use the current contract value).</td><td>—</td><td class="where">contractsController</td></tr>
+      <tr><td>Fresh database seeded</td><td>Staff with empty balances get a full (not pro-rated) copy of their contract.</td><td>GRANT</td><td class="where">db-starter-seed · initializeMissingStaffEntitlements</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ SIMULATOR ═══ -->
+<section class="sec" id="sim">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(74,222,128,.12);color:var(--out)">▶</div>
+    <div>
+      <div class="sec-label" style="color:var(--out)">Explore</div>
+      <div class="sec-title">Balance Simulator</div>
+      <div class="sec-desc">One staff member, one yearly leave key and one monthly leave key, simulated day by day with the server's rules (UTC). Pick a preset to see an edge case, or change the inputs.</div>
+    </div>
+  </div>
+  <div class="sim">
+    <div class="presets" id="presets"></div>
+    <div class="preset-note" id="preset-note"></div>
+    <div class="sim-grid">
+      <label>Joined (created_at)<input type="date" id="i-join"/></label>
+      <label>Simulate months<input type="number" id="i-months" min="1" max="48"/></label>
+      <label>Yearly leave value<input type="number" id="i-yv" min="0"/></label>
+      <label>Yearly effective_from<input type="date" id="i-yef"/></label>
+      <label>Yearly leave type active<input type="checkbox" id="i-yact"/></label>
+      <label>Monthly leave value<input type="number" id="i-mv" min="0"/></label>
+      <label>Monthly effective_from<input type="date" id="i-mef"/></label>
+      <label>Monthly leave type active<input type="checkbox" id="i-mact"/></label>
+      <label>Contract change on<input type="date" id="i-cc"/></label>
+      <label>New contract yearly / monthly<input type="text" id="i-ccv" placeholder="e.g. 20/2"/></label>
+      <label>Approve yearly leave (date:days, …)<input type="text" id="i-lv" placeholder="2027-03-10:5"/></label>
+    </div>
+    <div class="legend"><span><i style="background:#60a5fa"></i>yearly leave balance</span><span><i style="background:#4ade80"></i>monthly leave balance</span></div>
+    <svg id="sim-chart" preserveAspectRatio="none"></svg>
+    <div class="sim-scroll"><table class="rtable ev"><thead><tr><th>Date</th><th>Event</th><th>Key</th><th>Change</th><th>Yearly</th><th>Monthly</th><th>Why</th></tr></thead><tbody id="sim-rows"></tbody></table></div>
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ EDGE CASES ═══ -->
+<section class="sec" id="edges">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(248,113,113,.12);color:var(--surg)">!</div>
+    <div>
+      <div class="sec-label" style="color:var(--surg)">Catalogue</div>
+      <div class="sec-title">Edge Cases</div>
+      <div class="sec-desc"><span class="tag t-ok">handled</span> = enforced and tested · <span class="tag t-note">by design</span> = intended, but worth knowing · <span class="tag t-lim">limitation</span> = not handled today.</div>
+    </div>
+  </div>
+  <div style="overflow-x:auto"><table class="rtable">
+    <thead><tr><th>Scenario</th><th>Behaviour</th><th></th></tr></thead>
+    <tbody>
+      <tr class="grp-row"><td colspan="3">Keys &amp; contracts</td></tr>
+      <tr><td>Contract saved with a key outside the pattern, or a negative / string value</td><td>400 with the key named in the message (both contract endpoints)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Static-contract screen saves <code>yearlyLeaves</code> / <code>preferredShiftsPerYear</code></td><td>Accepted as legacy keys; they're separate counters from <code>yearlyEntitledLeaves</code> / <code>…PreferredShifts</code></td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>UI form opens a contract with keys it doesn't know</td><td>Shown as extra counters and sent back on save — never dropped</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Contract edited (value changed / key added)</td><td>Staff balances untouched; the new value is used from the next top-up</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Staff on a contract_id that matches no contract (<code>ENV-CON-0001</code>, 12 staff)</td><td><code>{}</code> balance, no top-ups, leave approvals not deducted</td><td><span class="tag t-lim">limitation</span></td></tr>
+
+      <tr class="grp-row"><td colspan="3">Leave types</td></tr>
+      <tr><td>Name has no usable ASCII letters</td><td>400 asking for an explicit <code>entitlement_key</code></td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Two leave types with the same key in one org</td><td>409</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Leave type renamed</td><td>Key unchanged; existing requests stay linked (FK). Responses show the new name.</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Key changed while requests use the leave type</td><td>409 — only the name can change</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Leave type's key exists in no contract (Vacation)</td><td>Leave can be applied and approved, but nothing is deducted and nothing is topped up</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Leave type INACTIVE</td><td>No new leave can be applied under it; its key gets no top-ups</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td><code>effective_from</code> in the future</td><td>No top-ups until that date</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td><code>effective_from</code> moved to a date that already passed this cycle</td><td>Next run sees a new period without a ledger row → one extra top-up</td><td><span class="tag t-lim">limitation</span></td></tr>
+
+      <tr class="grp-row"><td colspan="3">Joining &amp; contract changes</td></tr>
+      <tr><td>Joins mid-year (August, 20 yearly, top-up 1 Jan)</td><td>Gets <code>round(20 × 5/12) = 8</code>; full +20 on 1 Jan</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Small yearly value late in the year (5 days, joins December)</td><td><code>round(5 × 1/12) = 0</code> — rounds to nothing</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Joins on the top-up date</td><td>Full yearly value (12/12)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Monthly key at joining</td><td>Granted in full for the joining month (not pro-rated)</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Joining date ≠ record creation date</td><td>No joining-date field — <code>created_at</code> is used for pro-rating and the 28-day rule</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Contract changed after 6 months (10/year, 2 used)</td><td>8 − round(10 × 6/12) = 3, then + new contract pro-rated</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>More used than earned before the change (7 of 10 after 6 months)</td><td>3 − 5 → floored at 0; the overuse is not recovered</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Contract changed A → B → A within the year</td><td>Each change settles the previous contract first, so nothing inflates</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Contract held ≥ 364 days, then changed</td><td>Nothing returned; new yearly values added in full on top of this year's top-up</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Old contract's key never granted this cycle (leave type inactive / not yet effective)</td><td>Nothing returned for that key</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Contract gains a key after staff were given it (contract edited)</td><td>Staff who don't hold the key are never topped up for it — only keys in both the contract and the staff balance are</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Staff balance holds a key the current contract lacks</td><td>Never topped up; still deductible; removed when it reaches 0</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Key at 0 that the current contract has</td><td>Kept at 0 — it will be topped up</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Monthly keys at a contract change</td><td>Not added at the change; the new value starts next period (no double month)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Contract was edited after the staff member got it</td><td>The amount returned uses the contract's <em>current</em> value, not what was granted</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Change ledger rows</td><td>The period usually has a row already, so the change's GRANT is skipped — the change is only in the server log</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Client sends <code>availableEntitlements</code> in the staff body</td><td>Ignored (server-managed)</td><td><span class="tag t-ok">handled</span></td></tr>
+
+      <tr class="grp-row"><td colspan="3">Top-ups (accrual job)</td></tr>
+      <tr><td>Job runs twice the same day / server restarts</td><td>Unique (staff, key, period) ledger row → each period added once</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Server down on the top-up day</td><td>Boot run + daily run apply the current period late</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Server down across several periods</td><td>Only the current period is applied; earlier ones are lost</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Monthly top-up date &lt; 28 days after joining (joined 13 Dec → 1 Jan is day 19)</td><td>That month skipped for good; next month on schedule. Day 28 exactly is allowed.</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Monthly <code>effective_from</code> on the 29th–31st</td><td>Falls on the last day of shorter months (31st → 28 Feb, 30 Apr)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Yearly <code>effective_from</code> on 29 Feb</td><td>28 Feb in non-leap years</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Key came from a previous contract only</td><td>Kept, but never topped up (top-ups use the current contract)</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Contract value 0</td><td>No top-up row</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Unused leave at the yearly top-up</td><td>Carried over without limit (added, never reset)</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Time zone</td><td>Everything runs in UTC (00:01 UTC); local midnight differs</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Top-up and approval at the same moment</td><td>Both lock the staff row (<code>SELECT … FOR UPDATE</code>) — no lost update</td><td><span class="tag t-ok">handled</span></td></tr>
+
+      <tr class="grp-row"><td colspan="3">Requests &amp; approval</td></tr>
+      <tr><td>LEAVE sent with <code>pool_id</code> or a shift other than V</td><td>400; shift is stored as V</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>LEAVE sent with the old <code>leave_type_name</code></td><td>400 — <code>leave_type_key</code> is required</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Approval needs more than the balance</td><td>409 with remaining balance; request stays PENDING and can still be rejected</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Staff has no such key</td><td>Approved, <code>entitlement_deduction.reason = "not-tracked"</code></td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Day counting</td><td>Inclusive calendar days — weekends and public holidays count</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Multi-month LEAVE on a monthly key</td><td>Whole span deducted at once from the current monthly balance</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Approved leave later cancelled</td><td>Reviewed requests can't be withdrawn — no refund path</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Two approvals race for the same staff</td><td>Row lock serialises them; the second sees the reduced balance</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Shift swaps</td><td>Never deduct</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Requests approved before this feature</td><td>Not deducted (no back-fill)</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Overlapping or duplicate leave requests</td><td>Not checked by the entitlement logic — each approval deducts</td><td><span class="tag t-lim">limitation</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ API ═══ -->
+<section class="sec" id="api">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(52,211,153,.12);color:var(--cat)">⌘</div>
+    <div>
+      <div class="sec-label" style="color:var(--cat)">Reference</div>
+      <div class="sec-title">API Changes</div>
+      <div class="sec-desc">Swagger (<code>/api-docs</code>) carries the full schemas and examples.</div>
+    </div>
+  </div>
+  <div style="overflow-x:auto"><table class="rtable">
+    <thead><tr><th>Endpoint</th><th>Change</th><th>New errors</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST/PUT /api/contracts</code><br><code>POST/PUT /api/catalogs/contract</code></td><td><code>configuration.annualEntitlements</code> keys/values validated</td><td>400 invalid key / value</td></tr>
+      <tr><td><code>POST /api/catalogs/leave_types</code></td><td>New <code>entitlement_key</code> (optional, derived from name) and <code>effective_from</code> (optional, default 1 Jan)</td><td>400 underivable key / bad date · 409 duplicate key</td></tr>
+      <tr><td><code>PUT /api/catalogs/leave_types/{id}</code></td><td>Can change name, status, effective_from; key only while unused</td><td>409 key in use</td></tr>
+      <tr><td><code>POST /api/staff</code> · <code>PUT /api/staff/{id}</code></td><td>Response carries <code>availableEntitlements</code> (read-only)</td><td>—</td></tr>
+      <tr><td><code>POST /api/staff-requests</code></td><td><code>leave_type_name</code> → <code>leave_type_key</code>; examples for LEAVE / SHIFT / swap; responses include <code>leave_type_key</code> + <code>leave_type_name</code></td><td>400 missing / unknown key</td></tr>
+      <tr><td><code>PUT /api/staff-requests/{id}</code></td><td>Body is exactly <code>{status}</code>; approval deducts; outcome in <code>metadata.entitlement_deduction</code></td><td>409 insufficient balance</td></tr>
+      <tr><td><code>GET/PUT/DELETE /api/staff-requests/{id}</code></td><td>Request <code>id</code> is now a database-generated UUID string (was an integer). Rows created before the switch keep their old number in <code>metadata.legacy_id</code>. Swap-rostering jobs carry the UUID as <code>requestId</code>.</td><td>400 id is not a UUID</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ MIGRATIONS ═══ -->
+<section class="sec" id="migrations">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(251,191,36,.12);color:var(--dept)">⛁</div>
+    <div>
+      <div class="sec-label" style="color:var(--dept)">Database</div>
+      <div class="sec-title">Migrations</div>
+      <div class="sec-desc">Applied in order by <code>prisma migrate deploy</code> at container start. Data-only steps never overwrite existing values.</div>
+    </div>
+  </div>
+  <div style="overflow-x:auto"><table class="rtable">
+    <thead><tr><th>Migration</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>20261213000000_backfill_contract_annual_entitlements</code></td><td>Adds casual / CM / monthly paid keys to existing contracts (only if missing)</td></tr>
+      <tr><td><code>20261213010000_leave_type_entitlement_key</code></td><td><code>leave_types.entitlement_key</code> + unique (org, key); backfilled from names</td></tr>
+      <tr><td><code>20261213020000_staff_available_leaves</code></td><td>Adds the staff balance column (first version, leave keys only)</td></tr>
+      <tr><td><code>20261213030000_staff_available_entitlements</code></td><td>Renames it to <code>available_entitlements</code>; verbatim copy of each contract</td></tr>
+      <tr><td><code>20261213040000_entitlement_accruals</code></td><td><code>leave_types.effective_from</code> (1 Jan), ledger table, baseline GRANT rows for current periods</td></tr>
+      <tr><td><code>20261213050000_monthly_accrual_period_dates</code></td><td>Monthly ledger periods <code>YYYY-MM</code> → <code>YYYY-MM-01</code></td></tr>
+      <tr><td><code>20261213060000_staff_contract_assigned_at</code></td><td><code>staff.contract_assigned_at</code>, backfilled from <code>created_at</code>; drives the &lt; 364-day settlement on a contract change</td></tr>
+      <tr><td><code>20261215040000_staff_request_uuid_id</code></td><td><code>leave_shift_requests.id</code> integer → UUID (<code>gen_random_uuid()</code>); old id copied to <code>metadata.legacy_id</code> first</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ DEV ═══ -->
+<section class="sec" id="dev">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(167,139,250,.12);color:var(--access)">⚙</div>
+    <div>
+      <div class="sec-label" style="color:var(--access)">Local setup</div>
+      <div class="sec-title">Dev Environment</div>
+      <div class="sec-desc">Docker changes made alongside this work.</div>
+    </div>
+  </div>
+  <div class="kv">
+    <div class="card"><div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--access)"></span>Postgres persistence</div><span class="card-tbl">docker-compose.yml</span></div>
+      <div class="card-body">
+        <div class="fl"><div class="fr"><span class="fn">data</span><span class="fv">Bind mount <code>Operation-Planning/postgres-data/</code> (git-ignored)</span></div>
+        <div class="fr"><span class="fn">survives</span><span class="fv">stop / restart / <code>down</code> / <code>down -v</code> / rebuilds</span></div>
+        <div class="fr"><span class="fn">reset</span><span class="fv"><code>docker compose down</code>, delete the folder, <code>up -d</code></span></div>
+        <div class="fr"><span class="fn">shutdown</span><span class="fv"><code>SIGINT</code> + 60 s grace → clean checkpoint, no crash recovery</span></div></div>
+      </div></div>
+    <div class="card"><div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--access)"></span>Seed &amp; auth</div><span class="card-tbl">docker-entrypoint.sh</span></div>
+      <div class="card-body">
+        <div class="fl"><div class="fr"><span class="fn">seed</span><span class="fv">Runs only when <code>organizations</code> is empty; an existing volume is left untouched</span></div>
+        <div class="fr"><span class="fn">JWT_ACCESS_EXPIRATION</span><span class="fv"><code>1d</code> in both compose files (local <code>.env</code>: 90d)</span></div></div>
+      </div></div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<script>
+// sidebar highlight
+(()=>{const links=document.querySelectorAll('.sb-link[href^="#"]');document.querySelectorAll('.sec[id]').forEach(s=>new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.remove('active'));const a=document.querySelector(`.sb-link[href="#${e.target.id}"]`);if(a)a.classList.add('active')}}),{threshold:.1,rootMargin:'-60px 0px -65% 0px'}).observe(s))})();
+
+// ── Same rules as server/src/services/entitlementPeriods.ts ───────────────
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
+const dim=(y,m1)=>new Date(Date.UTC(y,m1,0)).getUTCDate();
+const parse=s=>new Date(`${s}T00:00:00Z`);
+const anchorOf=ef=>{const[,m,d]=ef.split('-').map(Number);return{month:m,day:d}};
+function currentPeriod(kind,today,a){
+  const y=today.getUTCFullYear(),day0=today.getTime();
+  const at=(yy,m1)=>new Date(Date.UTC(yy,m1-1,Math.min(a.day,dim(yy,m1))));
+  if(kind==='monthly'){const m1=today.getUTCMonth()+1,t=at(y,m1);if(t.getTime()<=day0)return iso(t);return m1===1?iso(at(y-1,12)):iso(at(y,m1-1))}
+  const t=at(y,a.month);return iso(t.getTime()<=day0?t:at(y-1,a.month));
+}
+function remainingMonths(today,a){
+  const[yy,ym]=currentPeriod('yearly',today,a).split('-').map(Number);
+  const[my,mm]=currentPeriod('monthly',today,a).split('-').map(Number);
+  return Math.min(12,Math.max(1,12-((my-yy)*12+(mm-ym))));
+}
+const monthlyAllowed=(joined,periodStart)=>Math.floor((parse(periodStart)-parse(iso(joined)))/864e5)>=28;
+
+// ── Simulator ─────────────────────────────────────────────────────────────
+const PRESETS=[
+  {n:'Joined in August',d:'Pro-rated first grant: round(20 × 5/12) = 8, then the full +20 on 1 January. 1 September is only day 22, so September\'s monthly top-up is skipped; monthly +2 from October.',
+   v:{join:'2027-08-10',months:9,yv:20,yef:'2027-01-01',yact:true,mv:2,mef:'2027-01-01',mact:true,cc:'',ccv:'',lv:''}},
+  {n:'28-day monthly skip',d:'Joined 13 Dec: 1 Jan is day 19, so January\'s monthly top-up is skipped for good. First monthly top-up 1 Feb.',
+   v:{join:'2026-12-13',months:4,yv:25,yef:'2026-01-01',yact:true,mv:2,mef:'2026-01-01',mact:true,cc:'',ccv:'',lv:''}},
+  {n:'Effective on the 31st',d:'Monthly effective_from 31 Jan: top-ups land on the last day of shorter months (28 Feb, 30 Apr, …).',
+   v:{join:'2026-11-01',months:7,yv:20,yef:'2026-01-01',yact:true,mv:2,mef:'2026-01-31',mact:true,cc:'',ccv:'',lv:''}},
+  {n:'Yearly on 15 April',d:'Yearly effective_from 15 Apr: joined 10 Aug gets round(20 × 9/12) = 15 (cycles 15 Jul … 15 Mar), then +20 every 15 April.',
+   v:{join:'2027-08-10',months:22,yv:20,yef:'2026-04-15',yact:true,mv:2,mef:'2026-01-01',mact:true,cc:'',ccv:'',lv:''}},
+  {n:'Leap-day anchor',d:'Yearly effective_from 29 Feb: tops up on 28 Feb in non-leap years and 29 Feb in 2028.',
+   v:{join:'2026-03-05',months:26,yv:10,yef:'2024-02-29',yact:true,mv:0,mef:'2026-01-01',mact:true,cc:'',ccv:'',lv:''}},
+  {n:'Insufficient balance',d:'Joined in October with 8 yearly leaves → round(8 × 3/12) = 2. A 5-day approval in November is refused (409); after the 1 Jan top-up the same 5 days are approved.',
+   v:{join:'2027-10-02',months:5,yv:8,yef:'2027-01-01',yact:true,mv:0,mef:'2027-01-01',mact:true,cc:'',ccv:'',lv:'2027-11-10:5, 2028-01-15:5'}},
+  {n:'Contract change < 364 days',d:'Contract (10/year) held Jan–Jun, 2 days used → 8. On 1 Jul the unearned half, round(10 × 6/12) = 5, is returned → 3; the new contract (20/year) adds round(20 × 6/12) = 10 → 13. Its monthly value (3) starts 1 Aug.',
+   v:{join:'2027-01-01',months:13,yv:10,yef:'2027-01-01',yact:true,mv:2,mef:'2027-01-01',mact:true,cc:'2027-07-01',ccv:'20/3',lv:'2027-03-10:2'}},
+  {n:'Contract change ≥ 364 days',d:'Contract held since 1 Jan 2026 (more than 364 days): on 1 Mar 2027 nothing is returned and the new contract\'s yearly value is added in full (+25). Monthly 3 starts 1 Apr.',
+   v:{join:'2026-01-01',months:16,yv:20,yef:'2026-01-01',yact:true,mv:2,mef:'2026-01-01',mact:true,cc:'2027-03-01',ccv:'25/3',lv:'2026-05-04:5'}},
+  {n:'Inactive leave type',d:'Monthly leave type INACTIVE: no monthly top-ups at all, only the joining grant. Yearly continues.',
+   v:{join:'2026-06-01',months:9,yv:20,yef:'2026-01-01',yact:true,mv:2,mef:'2026-01-01',mact:false,cc:'',ccv:'',lv:''}},
+  {n:'Future effective_from',d:'Yearly leave type effective from 1 Jul 2027: no yearly top-up on 1 Jan 2027; the first is 1 Jul 2027, then every 1 July.',
+   v:{join:'2026-03-01',months:20,yv:20,yef:'2027-07-01',yact:true,mv:0,mef:'2026-01-01',mact:true,cc:'',ccv:'',lv:''}},
+];
+const $=id=>document.getElementById(id);
+const fields={join:'i-join',months:'i-months',yv:'i-yv',yef:'i-yef',yact:'i-yact',mv:'i-mv',mef:'i-mef',mact:'i-mact',cc:'i-cc',ccv:'i-ccv',lv:'i-lv'};
+function setInputs(v){for(const[k,id]of Object.entries(fields)){const el=$(id);if(el.type==='checkbox')el.checked=!!v[k];else el.value=v[k]}}
+function getInputs(){const v={};for(const[k,id]of Object.entries(fields)){const el=$(id);v[k]=el.type==='checkbox'?el.checked:el.value}return v}
+
+function simulate(v){
+  const rows=[],pts=[];
+  const join=parse(v.join);if(isNaN(join))return{rows,pts};
+  const end=new Date(Date.UTC(join.getUTCFullYear(),join.getUTCMonth()+Number(v.months||12),join.getUTCDate()));
+  const keys={Y:{key:'yearly…Leaves',kind:'yearly',ef:v.yef,act:v.yact},M:{key:'monthly…Leaves',kind:'monthly',ef:v.mef,act:v.mact}};
+  let contract={Y:Number(v.yv)||0,M:Number(v.mv)||0};
+  const bal={Y:0,M:0},ledger=new Set();let assignedAt=join;
+  const push=(date,ev,k,chg,why,cls)=>rows.push({date:iso(date),ev,k:k?keys[k].key:'',chg,Y:bal.Y,M:bal.M,why,cls});
+  const periodOf=(k,d)=>currentPeriod(keys[k].kind,d,anchorOf(keys[k].ef||'2026-01-01'));
+  // join: grant (yearly pro-rated, monthly full)
+  for(const k of['Y','M']){
+    if(!contract[k])continue;
+    const months=remainingMonths(join,anchorOf(keys[k].ef||'2026-01-01'));
+    const amt=k==='Y'?Math.round(contract[k]*months/12):contract[k];
+    bal[k]+=amt;ledger.add(k+'|'+periodOf(k,join));
+    push(join,'Joined — first grant',k,'+'+amt,k==='Y'?`round(${contract[k]} × ${months}/12)`:'monthly granted in full','plus');
+  }
+  const leaves=(v.lv||'').split(',').map(s=>s.trim()).filter(Boolean).map(s=>{const[d,n]=s.split(':');return{d:d.trim(),n:Number(n)}}).filter(x=>x.d&&x.n>0);
+  const [ccY,ccM]=(v.ccv||'').split('/').map(Number);
+  pts.push({t:join.getTime(),Y:bal.Y,M:bal.M});
+  for(let d=new Date(join.getTime()+864e5);d<=end;d=new Date(d.getTime()+864e5)){
+    const day=iso(d);
+    // contract change before the daily run (same rules as planContractSwitch)
+    if(v.cc&&day===v.cc&&(ccY>=0||ccM>=0)){
+      const nc={Y:isNaN(ccY)?0:ccY,M:isNaN(ccM)?0:ccM};
+      const held=Math.floor((d-assignedAt)/864e5),hadContract=!!(contract.Y||contract.M);
+      const balanced=hadContract&&held<364,monthsY=remainingMonths(d,anchorOf(keys.Y.ef||'2026-01-01'));
+      if(balanced&&contract.Y&&ledger.has('Y|'+periodOf('Y',d))){
+        const unearned=Math.round(contract.Y*monthsY/12),after=Math.max(0,bal.Y-unearned),back=bal.Y-after;bal.Y=after;
+        push(d,'Contract changed — unearned part returned','Y','−'+back,`held ${held} days (< 364): round(${contract.Y} × ${monthsY}/12) = ${unearned} not yet earned`+(back<unearned?', floored at 0':''),'minus');
+      }
+      if(nc.Y){
+        const amt=balanced||!hadContract?Math.round(nc.Y*monthsY/12):nc.Y;bal.Y+=amt;ledger.add('Y|'+periodOf('Y',d));
+        push(d,'Contract changed — new contract added','Y','+'+amt,balanced||!hadContract?`round(${nc.Y} × ${monthsY}/12)`:`held ${held} days (≥ 364): full value`,'plus');
+      }
+      if(nc.M){ledger.add('M|'+periodOf('M',d));push(d,'Contract changed — monthly starts next period','M','0','this period keeps what it already got','skip')}
+      contract=nc;assignedAt=d;
+    }
+    // daily accrual run (00:01 UTC)
+    for(const k of['Y','M']){
+      const K=keys[k];if(!contract[k])continue;
+      if(!K.act){continue}
+      if(K.ef&&K.ef>day)continue;
+      const p=periodOf(k,d);if(ledger.has(k+'|'+p))continue;
+      if(K.kind==='monthly'&&!monthlyAllowed(join,p)){ledger.add(k+'|'+p);push(d,'Monthly top-up skipped',k,'0',`top-up date ${p} is < 28 days after joining`,'skip');continue}
+      ledger.add(k+'|'+p);bal[k]+=contract[k];
+      push(d,K.kind==='monthly'?'Monthly top-up':'Yearly top-up',k,'+'+contract[k],`period ${p}`,'plus');
+    }
+    // approvals of yearly leave
+    for(const l of leaves.filter(x=>x.d===day)){
+      if(bal.Y<l.n)push(d,'Approval refused (409)','Y','0',`needs ${l.n}, only ${bal.Y} left — request stays PENDING`,'blk');
+      else{bal.Y-=l.n;push(d,'Leave approved','Y','−'+l.n,`${l.n} day(s) deducted`,'minus')}
+    }
+    pts.push({t:d.getTime(),Y:bal.Y,M:bal.M});
+  }
+  if(!keys.M.act&&contract.M)rows.push({date:'—',ev:'No monthly top-ups',k:keys.M.key,chg:'',Y:bal.Y,M:bal.M,why:'monthly leave type is INACTIVE',cls:'skip'});
+  return{rows,pts};
+}
+function draw(pts){
+  const svg=$('sim-chart');const W=svg.clientWidth||900,H=220,P={l:34,r:10,t:12,b:22};
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  if(!pts.length){svg.innerHTML='';return}
+  const t0=pts[0].t,t1=pts[pts.length-1].t||t0+1,max=Math.max(1,...pts.map(p=>Math.max(p.Y,p.M)));
+  const X=t=>P.l+(t-t0)/(t1-t0||1)*(W-P.l-P.r),Y=v=>H-P.b-v/max*(H-P.t-P.b);
+  const line=k=>pts.map((p,i)=>`${i?'L':'M'}${X(p.t).toFixed(1)},${Y(p[k]).toFixed(1)}`).join(' ');
+  let grid='';for(let i=0;i<=4;i++){const v=Math.round(max*i/4),y=Y(v);grid+=`<line x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}" stroke="#1e2d45"/><text x="${P.l-6}" y="${y+3}" fill="#64748b" font-size="9" text-anchor="end">${v}</text>`}
+  let ticks='';const s=new Date(t0);for(let m=new Date(Date.UTC(s.getUTCFullYear(),s.getUTCMonth()+1,1));m.getTime()<=t1;m=new Date(Date.UTC(m.getUTCFullYear(),m.getUTCMonth()+1,1))){const x=X(m.getTime());const lbl=m.getUTCMonth()===0?String(m.getUTCFullYear()):m.toLocaleString('en',{month:'short',timeZone:'UTC'});ticks+=`<line x1="${x}" x2="${x}" y1="${H-P.b}" y2="${H-P.b+4}" stroke="#2d3f58"/><text x="${x}" y="${H-6}" fill="${m.getUTCMonth()===0?'#e2e8f0':'#64748b'}" font-size="9" text-anchor="middle">${lbl}</text>`}
+  svg.innerHTML=grid+ticks+`<path d="${line('Y')}" fill="none" stroke="#60a5fa" stroke-width="2"/><path d="${line('M')}" fill="none" stroke="#4ade80" stroke-width="2"/>`;
+}
+function run(){
+  const{rows,pts}=simulate(getInputs());
+  $('sim-rows').innerHTML=rows.map(r=>`<tr><td class="d">${r.date}</td><td class="${r.cls}">${r.ev}</td><td><code>${r.k}</code></td><td class="${r.cls}">${r.chg}</td><td>${r.Y}</td><td>${r.M}</td><td class="where">${r.why}</td></tr>`).join('')||'<tr><td colspan="7">Enter a joining date.</td></tr>';
+  draw(pts);
+}
+const pbox=$('presets');
+PRESETS.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.onclick=()=>{pbox.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('preset-note').textContent=p.d;setInputs(p.v);run()};pbox.appendChild(b)});
+Object.values(fields).forEach(id=>$(id).addEventListener('input',()=>{pbox.querySelectorAll('button').forEach(x=>x.classList.remove('on'));$('preset-note').textContent='Custom inputs.';run()}));
+window.addEventListener('resize',run);
+pbox.firstChild.click();
+</script>
+</body>
+</html>

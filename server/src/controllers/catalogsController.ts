@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
+import { contractConfigurationSchema, leaveEntitlementKeyFromName, leaveEntitlementKeySchema } from '../utils/annualEntitlements';
 import { Prisma } from '@prisma/client';
 import logger from '../config/logger';
 import { slugify } from '../utils/slugify';
@@ -29,7 +30,30 @@ const leaveTypeSchema = z.object({
   name: z.string().regex(nameRegex, nameValidationMessage),
   description: z.string().optional(),
   status: z.string().optional(),
+  // Key used in Contract.configuration.annualEntitlements for this leave type,
+  // e.g. monthlyEntitledPayedLeaves. Optional on create: derived from name
+  // (yearly) when omitted. Never changed implicitly afterwards, since contracts
+  // reference it.
+  entitlement_key: leaveEntitlementKeySchema.optional(),
+  // YYYY-MM-DD. Top-ups of this key start on this date. Monthly keys are topped up
+  // on its day of the month, yearly keys on its day+month. Defaults to 1 January of this year.
+  effective_from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'effective_from must be in YYYY-MM-DD format')
+    .refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, 'effective_from must be a valid date')
+    .optional(),
 });
+
+function handleLeaveTypeError(err: any, res: Response) {
+  if (
+    err instanceof Prisma.PrismaClientKnownRequestError &&
+    err.code === 'P2002' &&
+    String((err.meta as any)?.target ?? '').includes('entitlement_key')
+  ) {
+    return res.status(409).json({ error: 'Another leave type in this organization already uses this entitlement_key.' });
+  }
+  return handleCatalogError(err, res, 'leave type');
+}
 
 // Schema for SurgeryStatusCatalog
 const surgeryStatusCatalogSchema = z.object({
@@ -57,6 +81,14 @@ const skillSchema = z.object({
 
 // Schema for Department
 const departmentSchema = z.object({
+  organization_id: z.number(),
+  name: z.string().regex(nameRegex, nameValidationMessage),
+  description: z.string().optional(),
+  status: z.string().optional(),
+});
+
+// Schema for Ward (same shape as Department)
+const wardSchema = z.object({
   organization_id: z.number(),
   name: z.string().regex(nameRegex, nameValidationMessage),
   description: z.string().optional(),
@@ -157,6 +189,11 @@ async function checkSpecializationUsage(_organizationId: number, _name: string):
   return [];
 }
 
+async function checkWardUsage(wardId: number): Promise<string[]> {
+  const count = await prisma.staff.count({ where: { ward_id: wardId } });
+  return count > 0 ? [`${count} staff member(s)`] : [];
+}
+
 async function checkDepartmentUsage(departmentId: number): Promise<string[]> {
   const usages: string[] = [];
   const [staffCount, poolCount, surgeryCount] = await Promise.all([
@@ -170,7 +207,7 @@ async function checkDepartmentUsage(departmentId: number): Promise<string[]> {
   return usages;
 }
 
-async function checkShiftUsage(organizationId: number, shift: { name: string; alias: string }): Promise<string[]> {
+async function checkShiftUsage(organizationId: number, shift: { id: number; name: string; alias: string }): Promise<string[]> {
   const usages: string[] = [];
 
   const staff = await prisma.staff.findMany({ where: { organization_id: organizationId }, select: { weekly_template: true } });
@@ -188,6 +225,9 @@ async function checkShiftUsage(organizationId: number, shift: { name: string; al
     p.demand_configs.some(dc => ((dc.demand_matrix as Array<{ shift?: string }>) || []).some(row => row.shift === shift.name))
   ).length;
   if (poolCount > 0) usages.push(`${poolCount} resource pool demand configuration(s)`);
+
+  const attendanceCount = await prisma.attendance.count({ where: { shift_id: shift.id } });
+  if (attendanceCount > 0) usages.push(`${attendanceCount} attendance entr${attendanceCount === 1 ? 'y' : 'ies'}`);
 
   return usages;
 }
@@ -310,10 +350,17 @@ export async function deleteResourceType(req: Request, res: Response) {
 export async function createLeaveType(req: Request, res: Response) {
   try {
     const validatedData = leaveTypeSchema.parse(req.body);
-    const leaveType = await prisma.leaveType.create({ data: validatedData });
+    const entitlement_key = validatedData.entitlement_key ?? leaveEntitlementKeyFromName(validatedData.name);
+    if (!entitlement_key) {
+      return res.status(400).json({
+        error: 'Could not derive entitlement_key from this name; please provide one, e.g. yearlyEntitledAnnualLeaves.',
+      });
+    }
+    const effective_from = validatedData.effective_from ?? `${new Date().getUTCFullYear()}-01-01`;
+    const leaveType = await prisma.leaveType.create({ data: { ...validatedData, entitlement_key, effective_from } });
     res.status(201).json({ success: true, data: leaveType, message: 'Leave type created successfully' });
   } catch (err: any) {
-    return handleCatalogError(err, res, 'leave type');
+    return handleLeaveTypeError(err, res);
   }
 }
 
@@ -335,10 +382,20 @@ export async function updateLeaveType(req: Request, res: Response) {
     if (!existing) return res.status(404).json({ error: 'Leave type not found' });
 
     const validatedData = leaveTypeSchema.partial().parse(req.body);
+    // Once leave has been applied under this type, its key is permanent: requests and
+    // contracts refer to it. Renaming (name/description/status) is always allowed.
+    if (validatedData.entitlement_key !== undefined && validatedData.entitlement_key !== existing.entitlement_key) {
+      const usages = await checkLeaveTypeUsage(existing.organization_id, existing.id);
+      if (usages.length) {
+        return res.status(409).json({
+          error: `entitlement_key cannot be changed: this leave type is already used by ${usages.join(', ')}. You can still change its name.`,
+        });
+      }
+    }
     const leaveType = await prisma.leaveType.update({ where: { id: Number(id) }, data: validatedData });
     res.json({ success: true, data: leaveType, message: 'Leave type updated successfully' });
   } catch (err: any) {
-    return handleCatalogError(err, res, 'leave type');
+    return handleLeaveTypeError(err, res);
   }
 }
 
@@ -577,6 +634,67 @@ export async function deleteDepartment(req: Request, res: Response) {
     res.status(200).json({ success: true, message: 'Department deleted successfully' });
   } catch (err: any) {
     return handleCatalogError(err, res, 'department');
+  }
+}
+
+// --- Wards ---
+export async function createWard(req: Request, res: Response) {
+  try {
+    const validatedData = wardSchema.parse(req.body);
+    const ward = await prisma.ward.create({ data: validatedData });
+    res.status(201).json({ success: true, data: ward, message: 'Ward created successfully' });
+  } catch (err: any) {
+    return handleCatalogError(err, res, 'ward');
+  }
+}
+
+export async function getWards(req: Request, res: Response) {
+  try {
+    const wards = await prisma.ward.findMany({
+      where: getOrgFilter(req),
+    });
+    res.json({ success: true, data: wards });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to retrieve wards' });
+  }
+}
+
+export async function updateWard(req: Request, res: Response) {
+  try {
+    const { id } = req.params;
+    const existing = await prisma.ward.findUnique({ where: { id: Number(id) } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Ward not found' });
+    }
+    const validatedData = wardSchema.partial().parse(req.body);
+    const ward = await prisma.$transaction(async (tx) => {
+      const updated = await tx.ward.update({ where: { id: Number(id) }, data: validatedData });
+      // Keep Staff.ward (the ward's name) in step with a rename.
+      if (updated.name !== existing.name) {
+        await tx.staff.updateMany({ where: { ward_id: updated.id }, data: { ward: updated.name } });
+      }
+      return updated;
+    });
+    res.json({ success: true, data: ward, message: 'Ward updated successfully' });
+  } catch (err: any) {
+    return handleCatalogError(err, res, 'ward');
+  }
+}
+
+export async function deleteWard(req: Request, res: Response) {
+  try {
+    const { id } = req.params;
+    const existing = await prisma.ward.findUnique({ where: { id: Number(id) } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Ward not found' });
+    }
+    const usages = await checkWardUsage(existing.id);
+    if (blockDeleteIfInUse(res, 'ward', usages)) return;
+
+    await prisma.ward.delete({ where: { id: Number(id) } });
+    res.status(200).json({ success: true, message: 'Ward deleted successfully' });
+  } catch (err: any) {
+    return handleCatalogError(err, res, 'ward');
   }
 }
 
@@ -825,7 +943,7 @@ const contractSchema = z.object({
   type: z.enum(['STATIC', 'DYNAMIC']),
   status: z.string().optional(),
   staff_tags: z.array(z.string()).optional(),
-  configuration: z.any().optional(),
+  configuration: contractConfigurationSchema.optional(),
   global_settings: z.any().optional(),
   metadata: z.any().optional(),
 });

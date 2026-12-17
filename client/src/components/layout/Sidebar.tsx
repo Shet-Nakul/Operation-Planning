@@ -1,5 +1,7 @@
-import { Activity, ScrollText, FileText, LayoutDashboard, PlusSquare, Settings, Users, Briefcase, Package, BarChart3, Building2, KeyRound, Pill } from 'lucide-react';
+import { Activity, ScrollText, FileText, LayoutDashboard, PlusSquare, Settings, Users, Briefcase, Package, BarChart3, Building2, Pill, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react';
 import { cn } from '../../lib/utils';
+
+const karmarkerLogo = new URL('../../assets/karmarkar_color_logo.png', import.meta.url).href;
 
 export type AppTabId =
   | 'surgery-control-center'
@@ -7,19 +9,24 @@ export type AppTabId =
   | 'requests'
   | 'contracts'
   | 'staff'
+  | 'staff-approvals'
   | 'hr-pool'
   | 'non-human-pool'
   | 'non-renewable-resources'
   | 'admin-organizations'
   | 'admin-users'
-  | 'admin-roles'
   | 'settings'
   | 'activity-log';
 
 type SidebarProps = {
   activeTab: AppTabId;
   onSelectTab: (id: AppTabId) => void;
-  orgName?: string;
+  collapsed: boolean;
+  onToggle?: () => void;
+  onLogout: () => void;
+  role?: string;
+  isSupervisor?: boolean;
+  pendingApprovals?: number;
 };
 
 const mainNavItems: { id: AppTabId; label: string; icon: typeof LayoutDashboard }[] = [
@@ -37,118 +44,136 @@ const resourceLibraryItems: { id: AppTabId; label: string; icon: typeof LayoutDa
 ];
 
 const adminItems: { id: AppTabId; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'admin-organizations', label: 'Organizations', icon: Building2 },
+  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'admin-organizations', label: 'Organization', icon: Building2 },
   { id: 'admin-users', label: 'Users', icon: Users },
-  { id: 'admin-roles', label: 'Roles', icon: KeyRound },
+  { id: 'activity-log', label: 'Activity Log', icon: ScrollText },
 ];
 
-export function Sidebar({ activeTab, onSelectTab, orgName }: SidebarProps) {
+export function Sidebar({ activeTab, onSelectTab, collapsed, onToggle, onLogout, role = 'ADMIN', isSupervisor = false, pendingApprovals = 0 }: SidebarProps) {
+  const visibleAdminItems = [
+    ...(role === 'USER' ? [] : adminItems),
+    ...(role === 'ADMIN' || isSupervisor ? [{ id: 'staff-approvals' as const, label: 'My Team', icon: Users }] : []),
+  ];
+  const buttonSpacing = collapsed ? 'h-8 [@media(min-height:660px)]:h-9 [@media(min-height:740px)]:h-10 justify-center gap-0 pl-0 pr-[3px] py-0' : 'gap-3 pl-[15px] pr-2 py-3';
+  const footerButtonSpacing = collapsed ? 'h-8 justify-center gap-0 pl-0 pr-[3px] py-0' : buttonSpacing;
+  const iconSize = collapsed ? 18 : 20;
   return (
-    <aside className="w-72 bg-white border-r border-surface-container-high h-screen fixed left-0 top-0 z-40 flex flex-col py-6 px-3">
-      <div className="px-3 mb-8">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-primary-container flex items-center justify-center text-on-primary shrink-0">
-            <Activity size={20} />
+    <aside className={cn('bg-white border-r border-surface-container-high h-screen fixed left-0 top-0 z-40 flex flex-col px-3 transition-[width] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'w-20 py-2' : 'w-72 py-6')}>
+      <div className={cn('shrink-0 flex items-center px-1', collapsed ? 'mb-2 [@media(min-height:740px)]:mb-4 justify-center' : 'mb-8')}>
+        <div className="flex items-center gap-3 min-w-0">
+          <div className={cn('relative shrink-0 overflow-hidden', collapsed ? 'w-12 aspect-[1.12]' : 'w-12 h-12')}>
+            <img
+              src={karmarkerLogo}
+              alt="Karmarker logo"
+              className={cn('absolute left-1/2 top-1/2 h-auto max-w-none -translate-x-1/2 -translate-y-1/2', collapsed ? 'w-[240%]' : 'w-[246%]')}
+              style={collapsed ? undefined : { clipPath: 'polygon(50.1% 17.2%, 70.4% 83.5%, 29.7% 83.5%)' }}
+            />
           </div>
-          <div>
-            <h3 className="text-lg font-black text-primary leading-none font-headline">{orgName || 'Mercy Central'}</h3>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mt-1">Surgical Unit A</p>
-          </div>
+          {!collapsed && <h3 className="text-[27px] font-black text-primary leading-none font-headline truncate">Karmarker</h3>}
         </div>
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto">
+      <nav
+        className={cn('flex-1 min-h-0 overflow-x-hidden', collapsed ? 'space-y-2 [@media(min-height:660px)]:space-y-3 [@media(min-height:740px)]:space-y-4 overflow-y-hidden' : 'space-y-6 overflow-y-auto')}
+      >
         <div className="space-y-0.5">
           {mainNavItems.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
+              aria-label={item.label}
+              title={collapsed ? item.label : undefined}
               className={cn(
-                'w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all font-medium text-sm text-left',
+                'w-full flex items-center rounded-lg transition-colors font-medium text-sm text-left',
+                buttonSpacing,
                 activeTab === item.id
-                  ? 'bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary -ml-px pl-[13px]'
+                  ? 'bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary'
                   : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface border-l-[3px] border-transparent',
               )}
             >
-              <item.icon size={20} className={cn(activeTab === item.id ? 'text-primary' : 'text-on-surface-variant/70')} />
-              {item.label}
+              <item.icon size={iconSize} className={cn('shrink-0', activeTab === item.id ? 'text-primary' : 'text-on-surface-variant/70')} />
+              <span aria-hidden="true" className={cn('overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'max-w-0 opacity-0' : 'max-w-48 opacity-100')}>{item.label}</span>
             </button>
           ))}
         </div>
 
-        <div className="space-y-2">
-          <p className="px-4 text-[10px] font-black uppercase tracking-widest text-on-surface-variant/50">Resource Library</p>
+        <div className={collapsed ? 'space-y-0' : 'space-y-2'}>
+          <p aria-hidden={collapsed} className={cn('px-4 text-[10px] font-black uppercase tracking-widest text-on-surface-variant/50 overflow-hidden whitespace-nowrap transition-[max-height,opacity] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'hidden' : 'max-h-6 opacity-100')}>Resource Library</p>
           <div className="space-y-0.5">
             {resourceLibraryItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
+                aria-label={item.label}
+                title={collapsed ? item.label : undefined}
                 className={cn(
-                  'w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all font-medium text-sm text-left',
+                  'w-full flex items-center rounded-lg transition-colors font-medium text-sm text-left',
+                  buttonSpacing,
                   activeTab === item.id
-                    ? 'bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary -ml-px pl-[13px]'
+                    ? 'bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary'
                     : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface border-l-[3px] border-transparent',
                 )}
               >
-                <item.icon size={20} className={cn(activeTab === item.id ? 'text-primary' : 'text-on-surface-variant/70')} />
-                {item.label}
+                <item.icon size={iconSize} className={cn('shrink-0', activeTab === item.id ? 'text-primary' : 'text-on-surface-variant/70')} />
+                <span aria-hidden="true" className={cn('overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'max-w-0 opacity-0' : 'max-w-48 opacity-100')}>{item.label}</span>
               </button>
             ))}
           </div>
         </div>
 
-        <div className="space-y-2">
-          <p className="px-4 text-[10px] font-black uppercase tracking-widest text-on-surface-variant/50">Administration</p>
+        {visibleAdminItems.length > 0 && <div className={collapsed ? 'space-y-0' : 'space-y-2'}>
+          <p aria-hidden={collapsed} className={cn('px-4 text-[10px] font-black uppercase tracking-widest text-on-surface-variant/50 overflow-hidden whitespace-nowrap transition-[max-height,opacity] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'hidden' : 'max-h-6 opacity-100')}>Administration</p>
           <div className="space-y-0.5">
-            {adminItems.map((item) => (
+            {visibleAdminItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
+                aria-label={item.id === 'staff-approvals' && pendingApprovals > 0 ? `${item.label}, ${pendingApprovals} requests require approval` : item.label}
+                title={collapsed ? item.label : undefined}
                 className={cn(
-                  'w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all font-medium text-sm text-left',
+                  'relative w-full flex items-center rounded-lg transition-colors font-medium text-sm text-left',
+                  buttonSpacing,
                   activeTab === item.id
-                    ? 'bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary -ml-px pl-[13px]'
+                    ? 'bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary'
                     : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface border-l-[3px] border-transparent',
                 )}
               >
-                <item.icon size={20} className={cn(activeTab === item.id ? 'text-primary' : 'text-on-surface-variant/70')} />
-                {item.label}
+                <item.icon size={iconSize} className={cn('shrink-0', activeTab === item.id ? 'text-primary' : 'text-on-surface-variant/70')} />
+                {item.id === 'staff-approvals' && pendingApprovals > 0 && <span className={cn('rounded-full bg-red-600 text-white min-w-5 h-5 px-1 text-[10px] font-bold flex items-center justify-center', collapsed ? 'absolute top-0 right-0' : 'order-last ml-auto')}>{pendingApprovals}</span>}
+                <span aria-hidden="true" className={cn('overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'max-w-0 opacity-0' : 'max-w-48 opacity-100')}>{item.label}</span>
               </button>
             ))}
           </div>
-        </div>
+        </div>}
       </nav>
 
-      <div className="mt-auto pt-4 border-t border-surface-container space-y-0.5">
+      <div className={cn('mt-auto shrink-0 border-t border-surface-container space-y-0.5', collapsed ? 'pt-2' : 'pt-4')}>
         <button
           type="button"
-          onClick={() => onSelectTab('settings')}
-          className={cn(
-            "w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors",
-            activeTab === 'settings' 
-              ? "bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary -ml-px pl-[13px]" 
-              : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface border-l-[3px] border-transparent"
-          )}
+          onClick={() => {
+            if (globalThis.confirm('Are you sure you want to log out?')) onLogout();
+          }}
+          aria-label="Log out"
+          title="Log out"
+          className={cn('w-full flex items-center rounded-lg text-sm font-medium transition-colors text-error hover:bg-error/8 border-l-[3px] border-transparent', footerButtonSpacing)}
         >
-          <Settings size={18} className={cn(activeTab === 'settings' ? 'text-primary' : 'text-on-surface-variant/70')} />
-          Settings
+          <LogOut size={iconSize} className="shrink-0" />
+          <span aria-hidden="true" className={cn('overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'max-w-0 opacity-0' : 'max-w-48 opacity-100')}>Log out</span>
         </button>
-        <button
+        {onToggle && <button
           type="button"
-          onClick={() => onSelectTab('activity-log')}
-          className={cn(
-            "w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors",
-            activeTab === 'activity-log'
-              ? "bg-primary/8 text-primary shadow-sm border-l-[3px] border-primary -ml-px pl-[13px]"
-              : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface border-l-[3px] border-transparent"
-          )}
+          onClick={onToggle}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className={cn('w-full flex items-center rounded-lg text-sm font-medium transition-colors text-on-surface-variant hover:bg-surface-container-low hover:text-primary border-l-[3px] border-transparent', footerButtonSpacing)}
         >
-          <ScrollText size={18} className={cn(activeTab === 'activity-log' ? 'text-primary' : 'text-on-surface-variant/70')} />
-          Activity Log
-        </button>
+          {collapsed ? <PanelLeftOpen size={iconSize} className="shrink-0" /> : <PanelLeftClose size={iconSize} className="shrink-0" />}
+          <span aria-hidden="true" className={cn('overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-300 ease-in-out motion-reduce:transition-none', collapsed ? 'max-w-0 opacity-0' : 'max-w-48 opacity-100')}>Collapse sidebar</span>
+        </button>}
       </div>
     </aside>
   );

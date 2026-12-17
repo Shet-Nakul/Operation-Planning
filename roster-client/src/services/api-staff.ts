@@ -20,6 +20,8 @@ export type ServerStaff = {
   role_distribution?: any;
   weekly_template?: any;
   pool_assignments?: any;
+  availableEntitlements?: Record<string, number> | null;
+  contract_assigned_at?: string | null;
   created_at: string;
   updated_at: string;
 };

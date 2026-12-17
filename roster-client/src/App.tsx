@@ -53,6 +53,8 @@ function mapStaff(row: ServerStaff): StaffMember {
     skills: skills.length ? skills : ['General Medicine'], weeklySchedule,
     effortRoles: [...roles].map(role => ({ id: `${row.id}-${role}`, type: 'CLINICAL', description: role, percentage: Math.round((distribution[role] || 0) * 100) })),
     pools: Array.isArray(row.pool_assignments) ? row.pool_assignments.map(item => typeof item?.pool_id === 'string' ? item.pool_id : '').filter(Boolean) : [],
+    availableEntitlements: row.availableEntitlements ?? null,
+    contractAssignedAt: row.contract_assigned_at ?? null,
   };
 }
 
@@ -198,7 +200,9 @@ export default function App() {
                   await updateStaffById(member.id, { personal_details: { staff_id: member.employeeId.replace(/^#/, ''), name: member.name, email: member.email },
                     professional_primary_details: { designation: member.title, contract_id: member.contractId, supervisor: member.supervisor },
                     professional_secondary_details: { skills: member.skills, roles: member.effortRoles.map(role => role.description), role_distribution, weekly_template, pool_assignments: member.pools.map(pool_id => ({ pool_id })) } });
-                  upsertStaff(member); pushToast('Staff member updated successfully.');
+                  const rows = await getStaff({ orgId });
+                  replaceStaff(rows.map(mapStaff));
+                  pushToast('Staff member updated successfully.');
                 } catch (error) { pushToast({ message: `Update failed: ${error instanceof Error ? error.message : 'Unknown error'}`, variant: 'error' }); }
               }} /> : <p role="alert">Staff profile not found. <button className="underline" onClick={() => setStaffView('directory')}>Back to staff</button></p>)}
         {tab === 'pools' && (poolView === 'directory'

@@ -3,6 +3,8 @@ import { BadgeCheck, Briefcase, CalendarDays, FileText, LockKeyhole, RefreshCw, 
 import { getContracts, type ServerContract } from '../../services/api-contracts';
 import { getPools, type ServerPoolListItem } from '../../services/api-pools';
 import { getStaffRequests, type StaffRequest } from '../../services/api-staff-requests';
+import { getCatalogLeaveTypes, type ServerLeaveType } from '../../services/api-catalogs';
+import { entitlementLabel, isPreferredShiftsKey, isRequestableEntitlement } from '../../lib/leaveEntitlements';
 import type { ServerStaff } from '../../services/api-staff';
 
 function record(value: unknown): Record<string, unknown> {
@@ -13,7 +15,7 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && !!item.trim()) : [];
 }
 
-function dateLabel(value?: string) {
+function dateLabel(value?: string | null) {
   if (!value) return 'Not recorded';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -33,6 +35,7 @@ function Section({ title, icon, children }: { title: string; icon: ReactNode; ch
 export default function StaffSelfProfile({ staff, onRefresh, refreshing }: { staff: ServerStaff; onRefresh: () => void; refreshing: boolean }) {
   const [pools, setPools] = useState<ServerPoolListItem[]>([]);
   const [contracts, setContracts] = useState<ServerContract[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<ServerLeaveType[]>([]);
   const [requests, setRequests] = useState<StaffRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [errors, setErrors] = useState<string[]>([]);
@@ -46,13 +49,15 @@ export default function StaffSelfProfile({ staff, onRefresh, refreshing }: { sta
       getPools({ orgId: staff.organization_id }),
       getContracts({ orgId: staff.organization_id }),
       getStaffRequests(staff.staff_id),
-    ]).then(([poolResult, contractResult, requestResult]) => {
+      getCatalogLeaveTypes(staff.organization_id),
+    ]).then(([poolResult, contractResult, requestResult, leaveTypeResult]) => {
       if (cancelled) return;
       setPools(poolResult.status === 'fulfilled' ? poolResult.value : []);
       setContracts(contractResult.status === 'fulfilled' ? contractResult.value : []);
       setRequests(requestResult.status === 'fulfilled' ? requestResult.value : []);
-      setErrors([poolResult, contractResult, requestResult].flatMap((result, index) => result.status === 'rejected'
-        ? [`Unable to load ${['pool details', 'contract details', 'upcoming time off'][index]}: ${result.reason instanceof Error ? result.reason.message : 'Request failed'}`] : []));
+      setLeaveTypes(leaveTypeResult.status === 'fulfilled' ? leaveTypeResult.value : []);
+      setErrors([poolResult, contractResult, requestResult, leaveTypeResult].flatMap((result, index) => result.status === 'rejected'
+        ? [`Unable to load ${['pool details', 'contract details', 'upcoming time off', 'leave entitlements'][index]}: ${result.reason instanceof Error ? result.reason.message : 'Request failed'}`] : []));
       setLoading(false);
     });
     return () => { cancelled = true; };
@@ -69,6 +74,7 @@ export default function StaffSelfProfile({ staff, onRefresh, refreshing }: { sta
   const roles = [...new Set([...strings(staff.roles), ...Object.keys(distribution)])];
   const skills = strings(staff.skills);
   const certifications = strings(staff.certifications);
+  const balanceEntries = Object.entries(staff.availableEntitlements ?? {}).filter(([, value]) => typeof value === 'number' && Number.isFinite(value));
   const today = new Date();
   const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const upcoming = requests.filter(request => request.staff_id === staff.staff_id && request.status === 'APPROVED' &&
@@ -109,7 +115,12 @@ export default function StaffSelfProfile({ staff, onRefresh, refreshing }: { sta
           <dl className="grid gap-6 sm:grid-cols-2"><Field label="Full name" value={staff.name} /><Field label="Employee ID" value={staff.staff_id} /><Field label="Email address" value={staff.email} /><Field label="Phone number" value={staff.phone} /><Field label="Address" value={staff.address} /></dl>
         </Section>
         <Section title="Employment & Contract" icon={<Briefcase size={17} />}>
-          <dl className="grid gap-6 sm:grid-cols-2"><Field label="Designation" value={staff.designation} /><Field label="Department" value={staff.department} /><Field label="Supervisor" value={staff.supervisor} /><Field label="Contract ID" value={staff.contract_id} /><Field label="Contract name" value={contract?.name} /><Field label="Contract type" value={contract?.type} /><Field label="Contract status" value={contract?.status} /></dl>
+          <dl className="grid gap-6 sm:grid-cols-2"><Field label="Designation" value={staff.designation} /><Field label="Department" value={staff.department} /><Field label="Supervisor" value={staff.supervisor} /><Field label="Contract ID" value={staff.contract_id} /><Field label="Contract name" value={contract?.name} /><Field label="Contract type" value={contract?.type} /><Field label="Contract status" value={contract?.status} /><Field label="Contract assigned" value={dateLabel(staff.contract_assigned_at)} /></dl>
+        </Section>
+        <Section title="Leave Balances" icon={<CalendarDays size={17} />}>
+          {balanceEntries.length ? <dl className="grid gap-3 sm:grid-cols-2">
+            {balanceEntries.map(([key, value]) => <div key={key} className="flex items-center justify-between gap-4 rounded-xl border border-slate-100 bg-slate-50 px-4 py-3"><dt className="text-xs font-bold text-slate-700">{entitlementLabel(key, leaveTypes)}{!isRequestableEntitlement(key, leaveTypes) && <span className="ml-2 text-[10px] font-bold uppercase text-amber-700">Not requestable</span>}</dt><dd className="text-sm font-extrabold text-slate-900">{value} <span className="text-[10px] font-semibold text-slate-400">{isPreferredShiftsKey(key) ? 'credits' : 'days'}</span></dd></div>)}
+          </dl> : <p className="text-xs text-slate-500">No server-provided leave balances are available.</p>}
         </Section>
         <Section title="Skills & Certifications" icon={<BadgeCheck size={17} />}>
           <div className="grid gap-6 sm:grid-cols-2">

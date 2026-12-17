@@ -8,6 +8,7 @@ export type StaffRequest = {
   staff_department?: string;
   staff_designation?: string;
   request_category: 'LEAVE' | 'SHIFT';
+  leave_type_key: string | null;
   leave_type_name: string | null;
   shift: string | null;
   start_date: string;
@@ -16,10 +17,24 @@ export type StaffRequest = {
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   can_review: boolean;
   created_at: string;
-  metadata?: Record<string, any> | null;
+  metadata?: StaffRequestMetadata | null;
 };
 
-export type RequestCatalogOption = { name: string; alias?: string; status?: string };
+export type EntitlementDeduction =
+  | { applied: true; key: string; days: number; before: number; after: number }
+  | { applied: false; key: string | null; days: number; reason: 'not-tracked' | 'not-applicable' };
+
+export type StaffRequestMetadata = Record<string, any> & {
+  entitlement_deduction?: EntitlementDeduction;
+};
+
+export type RequestCatalogOption = {
+  name: string;
+  alias?: string;
+  status?: string;
+  entitlement_key?: string | null;
+  effective_from?: string | null;
+};
 
 export function getStaffRequests(staffId?: string) {
   return apiFetch<StaffRequest[]>(`/api/staff-requests${staffId ? `?staffId=${encodeURIComponent(staffId)}` : ''}`);
@@ -28,7 +43,7 @@ export function getStaffRequests(staffId?: string) {
 export function createStaffRequest(body: {
   staff_id: string;
   request_category: 'LEAVE' | 'SHIFT';
-  leave_type_name?: string;
+  leave_type_key?: string;
   shift?: string;
   start_date: string;
   end_date: string;

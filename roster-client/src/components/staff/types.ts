@@ -63,4 +63,6 @@ export interface StaffMember {
   weeklySchedule: ScheduleBlock[];
   effortRoles: EffortRole[];
   pools: string[];
+  availableEntitlements?: Record<string, number> | null;
+  contractAssignedAt?: string | null;
 }

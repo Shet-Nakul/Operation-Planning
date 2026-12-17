@@ -37,6 +37,8 @@ function toStaffMember(row: ServerStaff): StaffMember {
     weeklySchedule: [],
     effortRoles: [],
     pools,
+    availableEntitlements: row.availableEntitlements ?? null,
+    contractAssignedAt: row.contract_assigned_at ?? null,
   };
 }
 

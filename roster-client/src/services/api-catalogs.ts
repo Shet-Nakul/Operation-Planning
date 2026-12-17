@@ -1,16 +1,35 @@
 import { apiFetch } from './api-core';
 
-export type ServerLeaveType = { id: number; name: string; description?: string; status: string };
+export type ServerLeaveType = {
+  id: number;
+  name: string;
+  description?: string;
+  status: string;
+  entitlement_key?: string | null;
+  effective_from?: string | null;
+};
 
 export function getCatalogLeaveTypes(orgId: number) {
   return apiFetch<ServerLeaveType[]>(`/api/catalogs/leave_types?orgId=${orgId}`);
 }
 
-export function createCatalogLeaveType(body: { organization_id: number; name: string; description?: string }) {
+export function createCatalogLeaveType(body: {
+  organization_id: number;
+  name: string;
+  description?: string;
+  entitlement_key?: string;
+  effective_from?: string;
+}) {
   return apiFetch<ServerLeaveType>('/api/catalogs/leave_types', { method: 'POST', body: JSON.stringify(body) });
 }
 
-export function updateCatalogLeaveType(id: number, body: { name?: string; description?: string; status?: string }) {
+export function updateCatalogLeaveType(id: number, body: {
+  name?: string;
+  description?: string;
+  status?: string;
+  entitlement_key?: string;
+  effective_from?: string;
+}) {
   return apiFetch<ServerLeaveType>(`/api/catalogs/leave_types/${id}`, { method: 'PUT', body: JSON.stringify(body) });
 }
 

@@ -12,6 +12,8 @@ import { motion } from 'motion/react';
 import { ViewState, Contract } from './types';
 import { AppStoreContext } from '../../context/AppStoreContext';
 import { createContract, getContractById, type ServerContract, updateContractById } from '../../lib/api';
+import { getCatalogLeaveTypes, type ServerLeaveType } from '../../services/api-catalogs';
+import { isNonNegativeInteger, readAnnualEntitlements } from '../../lib/leaveEntitlements';
 
 interface StaticContractCreateProps {
   onNavigate: (view: ViewState) => void;
@@ -36,14 +38,28 @@ export default function StaticContractCreate({
   const [contractId, setContractId] = useState('');
   const [contractName, setContractName] = useState('');
   const [staffTags, setStaffTags] = useState<string[]>([]);
-  const [yearlyLeaves, setYearlyLeaves] = useState(28);
-  const [preferredShifts, setPreferredShifts] = useState(12);
+  const [entitlements, setEntitlements] = useState<Record<string, number>>({});
+  const [leaveTypes, setLeaveTypes] = useState<ServerLeaveType[]>([]);
   const [weeklyHours, setWeeklyHours] = useState(40.0);
   const [weeklyBreak, setWeeklyBreak] = useState(5.0);
   const [activeDays, setActiveDays] = useState(5);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadedContract, setLoadedContract] = useState<ServerContract | null>(null);
+
+  useEffect(() => {
+    if (!activeOrgId) return;
+    let cancelled = false;
+    getCatalogLeaveTypes(activeOrgId)
+      .then(rows => { if (!cancelled) setLeaveTypes(rows); })
+      .catch(reason => {
+        if (!cancelled) pushToast({
+          message: `Unable to load leave types: ${reason instanceof Error ? reason.message : 'Unknown error'}`,
+          variant: 'error',
+        });
+      });
+    return () => { cancelled = true; };
+  }, [activeOrgId, pushToast]);
 
   useEffect(() => {
     if ((!isEditing && !isViewing) || !selectedContractId) return;
@@ -60,10 +76,7 @@ export default function StaticContractCreate({
         setStaffTags(Array.isArray(server.staff_tags) ? server.staff_tags : []);
 
         const cfg: any = server.configuration && typeof server.configuration === 'object' ? server.configuration : {};
-        const annual: any = cfg.annualEntitlements && typeof cfg.annualEntitlements === 'object' ? cfg.annualEntitlements : {};
-
-        setYearlyLeaves(typeof annual.yearlyLeaves === 'number' ? annual.yearlyLeaves : 28);
-        setPreferredShifts(typeof annual.preferredShiftsPerYear === 'number' ? annual.preferredShiftsPerYear : 12);
+        setEntitlements(readAnnualEntitlements(server.configuration));
         setWeeklyHours(typeof cfg.weeklyHours === 'number' ? cfg.weeklyHours : 40.0);
         setWeeklyBreak(typeof cfg.weeklyBreakHours === 'number' ? cfg.weeklyBreakHours : 5.0);
         setActiveDays(typeof cfg.activeDaysPerWeek === 'number' ? cfg.activeDaysPerWeek : 5);
@@ -87,6 +100,14 @@ export default function StaticContractCreate({
       alert('Please enter a contract name.');
       return;
     }
+    const invalidEntitlement = Object.entries(entitlements).find(([, value]) => !isNonNegativeInteger(value));
+    if (invalidEntitlement) {
+      pushToast({
+        message: `Entitlement "${invalidEntitlement[0]}" must be a non-negative integer.`,
+        variant: 'error',
+      });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -97,7 +118,7 @@ export default function StaticContractCreate({
         status: loadedContract?.status ?? 'Active',
         staff_tags: staffTags,
         configuration: {
-          annualEntitlements: { yearlyLeaves, preferredShiftsPerYear: preferredShifts },
+          annualEntitlements: entitlements,
           weeklyHours,
           weeklyBreakHours: weeklyBreak,
           activeDaysPerWeek: activeDays,
@@ -211,10 +232,9 @@ export default function StaticContractCreate({
             transition={{ delay: 0.2 }}
           >
             <AnnualEntitlements 
-              leaves={yearlyLeaves} 
-              setLeaves={setYearlyLeaves}
-              shifts={preferredShifts}
-              setShifts={setPreferredShifts}
+              entitlements={entitlements}
+              setEntitlements={setEntitlements}
+              leaveTypes={leaveTypes}
             />
           </motion.div>
         </div>

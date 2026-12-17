@@ -42,7 +42,7 @@ beforeEach(() => {
   prisma.leaveType.findFirst = async ({ where }) => where.entitlement_key === 'yearlyEntitledVacationLeaves' ? { id: 1, name: 'Vacation', entitlement_key: 'yearlyEntitledVacationLeaves' } : null;
   prisma.shift.findMany = async () => [{ alias: 'E' }];
   prisma.leaveShiftRequest.create = async ({ data }) => {
-    const created = { ...data, id: requests.length + 1, created_at: new Date(), updated_at: new Date() };
+    const created = { ...data, id: `00000000-0000-4000-8000-${String(requests.length + 1).padStart(12, '0')}`, created_at: new Date(), updated_at: new Date() };
     requests.push(created);
     return hydrate(created);
   };
@@ -68,7 +68,7 @@ beforeEach(() => {
 
 async function invoke(handler, userId = 1, body = {}, query = {}, organizationId = 5, role = 'USER') {
   const response = { code: 200, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, send() { return this; } };
-  await handler({ user: { id: userId, role, organization_id: organizationId }, body, query, params: { id: '1' } }, response);
+  await handler({ user: { id: userId, role, organization_id: organizationId }, body, query, params: { id: '00000000-0000-4000-8000-000000000001' } }, response);
   return response;
 }
 
@@ -211,7 +211,7 @@ test('swaps require supervisor approval before hospital admin final approval', a
   assert.equal(requests[0].status, 'APPROVED');
   assert.equal(requests[0].metadata.supervisor_decision.by, 2);
   assert.equal(requests[0].metadata.admin_decision.by, 4);
-  assert.deepEqual(rosterJobs, [{ organizationId: 5, requestId: 1, poolIds: ['POOL-1', 'POOL-2'], startDate: swap.start_date, endDate: swap.end_date }]);
+  assert.deepEqual(rosterJobs, [{ organizationId: 5, requestId: '00000000-0000-4000-8000-000000000001', poolIds: ['POOL-1', 'POOL-2'], startDate: swap.start_date, endDate: swap.end_date }]);
   assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'REJECTED' }, {}, 5, 'ADMIN')).code, 409);
 });
 
@@ -373,4 +373,11 @@ test('rejecting a request does not change availableEntitlements', async () => {
   await invoke(workflow.createStaffRequest, 1, leave);
   assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' })).code, 200);
   assert.deepEqual(members[0].availableEntitlements, { yearlyEntitledVacationLeaves: 5 });
+});
+
+test('a request id that is not a UUID is rejected with 400', async () => {
+  const response = { code: 200, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+  await workflow.getStaffRequestById({ user: { id: 1, role: 'USER', organization_id: 5 }, body: {}, query: {}, params: { id: '12' } }, response);
+  assert.equal(response.code, 400);
+  assert.match(response.body.error, /UUID/);
 });

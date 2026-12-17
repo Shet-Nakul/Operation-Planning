@@ -122,9 +122,10 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
   <a class="sb-link" href="#L3"><span class="sb-dot" style="background:var(--cat)"></span>L3 Catalogs</a>
   <a class="sb-link" href="#L4"><span class="sb-dot" style="background:var(--con)"></span>L4 Constraints & Contracts</a>
   <div class="sb-grp">Operational</div>
-  <a class="sb-link" href="#L5"><span class="sb-dot" style="background:var(--dept)"></span>L5 Department</a>
+  <a class="sb-link" href="#L5"><span class="sb-dot" style="background:var(--dept)"></span>L5 Department &amp; Ward</a>
   <a class="sb-link" href="#L6"><span class="sb-dot" style="background:var(--staff)"></span>L6 Staff</a>
   <a class="sb-link" href="#L6b"><span class="sb-dot" style="background:var(--phys)"></span>L6b Leave &amp; Entitlements</a>
+  <a class="sb-link" href="#L6c"><span class="sb-dot" style="background:var(--out)"></span>L6c Attendance</a>
   <a class="sb-link" href="#L7"><span class="sb-dot" style="background:var(--hr)"></span>L7 HR Pools</a>
   <a class="sb-link" href="#L8"><span class="sb-dot" style="background:var(--renew)"></span>L8 Renewable Resources</a>
   <a class="sb-link" href="#L9"><span class="sb-dot" style="background:var(--nonr)"></span>L9 Non-Renewable</a>
@@ -139,7 +140,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
 <main class="content">
 
 <div class="hero">
-  <div class="eyebrow">System Reference · v3</div>
+  <div class="eyebrow">System Reference · v4</div>
   <h1>Data Model &amp; <span>Relationship Map</span></h1>
   <p>Complete entity hierarchy with cardinality, planning &amp; scheduling usage, and limitations. <strong>ResourcePool</strong> is a <em>human</em> staffing pool. <strong>RenewableResourcePool</strong> is a physical asset pool. These are different concepts, documented separately.</p>
 </div>
@@ -197,7 +198,12 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td><strong>Organisation</strong></td><td>Rostering</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Unique on (org_id, year, month)</td></tr>
       <tr><td>User</td><td>Role (system)</td><td><span class="pill pn1">N : 1</span></td><td>FK</td><td>✓</td><td>Many users share one system role</td></tr>
       <tr><td><strong>Contract</strong></td><td>Staff</td><td><span class="pill p1n">1 : N</span></td><td>Soft string ref</td><td>✗</td><td><code>Staff.contract_id</code> = <code>Contract.contract_id</code> string — no FK, no cascade</td></tr>
-      <tr><td><strong>Department</strong></td><td>Staff</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Staff.department_id → Department.id</td></tr>
+      <tr><td><strong>Department</strong></td><td>Staff</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Staff.department_id → Department.id. Optional; <code>null</code> clears it</td></tr>
+      <tr><td><strong>Organisation</strong></td><td>Ward</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Unique on (org_id, name). Not linked to Department</td></tr>
+      <tr><td><strong>Ward</strong></td><td>Staff</td><td><span class="pill p1n">1 : N</span></td><td>FK, ON DELETE SET NULL</td><td>✓</td><td>Staff.ward_id → Ward.id. Optional; API blocks delete (409) while staff use it</td></tr>
+      <tr><td><strong>Staff</strong></td><td>Attendance</td><td><span class="pill p1n">1 : N</span></td><td>FK cascade</td><td>✓</td><td>Deleting a staff member deletes their attendance</td></tr>
+      <tr><td><strong>Shift</strong></td><td>Attendance</td><td><span class="pill p1n">1 : N</span></td><td>FK restrict</td><td>✓</td><td>Shift delete blocked (409) while attendance references it</td></tr>
+      <tr><td>User</td><td>Attendance</td><td><span class="pill p1n">1 : N</span></td><td>FK, ON DELETE SET NULL</td><td>✓</td><td><code>created_by</code> / <code>updated_by</code>, always the logged-in user</td></tr>
       <tr><td><strong>Department</strong></td><td>ResourcePool (HR)</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Pool.department_id → Department.id</td></tr>
       <tr><td><strong>Department</strong></td><td>Surgery</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Surgery.department_id → Department.id</td></tr>
       <tr><td><strong>Staff</strong></td><td>ResourcePool (HR)</td><td><span class="pill pnn">N : N</span></td><td>JSON soft ref</td><td>✗</td><td><code>Staff.pool_assignments</code> is a JSON array of <code>{pool_id, pool_name}</code> — no join table, no FK. Orphan refs possible if pool deleted.</td></tr>
@@ -350,6 +356,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
         </div>
         <div class="fb use"><strong>Scheduling:</strong> Demand matrix shift names converted to aliases → <code>shift_requirements[pool][alias]</code>. Staff weekly_template shift values validated and normalised against this. Rostering output uses aliases throughout.</div>
         <div class="fb use"><strong>Planning:</strong> <code>shift_definitions</code> block = all org shifts as <code>alias → [[start,end]]</code>, plus hardcoded <code>OH</code> (operation hours) and <code>F</code> (full day).</div>
+        <div class="fb feat"><strong>Attendance:</strong> every attendance entry points at an ACTIVE shift of the same org. Delete returns 409 while any attendance entry uses the shift; set <code>status: "INACTIVE"</code> instead.</div>
         <div class="fb lim"><strong>Limitation:</strong> Staff pool-based weekly_template shift values silently normalised to <code>"O"</code> (off) if the value doesn't match any catalog alias — no validation error raised.</div>
       </div>
     </div>
@@ -429,8 +436,8 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
     <div class="sec-badge" style="background:rgba(251,191,36,.12);color:var(--dept)">L5</div>
     <div>
       <div class="sec-label" style="color:var(--dept)">Operational Pivot</div>
-      <div class="sec-title">Department</div>
-      <div class="sec-desc">The grouping axis. Staff, HR pools, and surgeries all belong here. The planning solver builds one payload per department.</div>
+      <div class="sec-title">Department &amp; Ward</div>
+      <div class="sec-desc">Two independent catalogs a staff member can belong to — one of each, either, or neither. Department is the grouping axis. Staff, HR pools, and surgeries all belong here. The planning solver builds one payload per department.</div>
     </div>
   </div>
   <div class="grid">
@@ -451,6 +458,23 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
         </div>
       </div>
     </div>
+    <div class="card">
+      <div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--dept)"></span>Ward</div><span class="card-tbl">wards</span></div>
+      <div class="card-body">
+        <div class="fl">
+          <div class="fr"><span class="fn">name</span><span class="fv">e.g. "Ward A", "Cardiac Ward". Unique per org.</span></div>
+          <div class="fr"><span class="fn">description</span><span class="fv">Optional free text.</span></div>
+          <div class="fr"><span class="fn">status</span><span class="fv">ACTIVE / INACTIVE.</span></div>
+        </div>
+        <div class="fb feat">CRUD at <code>/api/catalogs/wards</code>, same shape as departments. Deliberately <strong>not</strong> attached to a Department. Setting <code>ward_id</code> on Staff stores the name in <code>Staff.ward</code> via <code>resolveWardName()</code>; renaming a ward updates that name on its staff in the same transaction.</div>
+        <div class="fb warn"><strong>Delete:</strong> 409 while any staff member has the ward; set <code>status: "INACTIVE"</code> instead. The DB FK is ON DELETE SET NULL as a fallback.</div>
+        <div class="fb lim"><strong>Limitation:</strong> not used by any solver payload, and only Staff references it today.</div>
+        <div class="rels">
+          <span class="rel" style="border-color:var(--org);color:var(--org)">Org → Ward <span class="rel-card">1:N</span></span>
+          <span class="rel" style="border-color:var(--staff);color:var(--staff)">→ Staff <span class="rel-card">1:N (optional)</span></span>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -463,7 +487,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
     <div>
       <div class="sec-label" style="color:var(--staff)">Workforce Layer</div>
       <div class="sec-title">Staff</div>
-      <div class="sec-desc">The employee record. Belongs to a department, linked to a contract, and assigned to one or more HR pools via a JSON array (not a FK). Clinical roles stored as a JSON array of StaffTag names.</div>
+      <div class="sec-desc">The employee record. Optionally belongs to a department and a ward, linked to a contract, and assigned to one or more HR pools via a JSON array (not a FK). Clinical roles stored as a JSON array of StaffTag names.</div>
     </div>
   </div>
   <div class="grid wide">
@@ -472,7 +496,8 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <div class="card-body">
         <div class="fl">
           <div class="fr"><span class="fn">staff_id</span><span class="fv">Server-generated: <code>STAFF-&lt;INITIALS&gt;-####</code>.</span></div>
-          <div class="fr"><span class="fn">department_id</span><span class="fv">FK → Department. String <code>department</code> auto-derived.</span></div>
+          <div class="fr"><span class="fn">department_id</span><span class="fv">Optional FK → Department. String <code>department</code> auto-derived. <code>null</code> on update clears both.</span></div>
+          <div class="fr"><span class="fn">ward_id</span><span class="fv">Optional FK → Ward (same org, else 400). String <code>ward</code> auto-derived. <code>null</code> on update clears both.</span></div>
           <div class="fr"><span class="fn">contract_id</span><span class="fv">Soft string reference to <code>Contract.contract_id</code> — no DB FK.</span></div>
           <div class="fr"><span class="fn">roles</span><span class="fv">JSON array of StaffTag names — no FK.</span></div>
           <div class="fr"><span class="fn">role_distribution</span><span class="fv">JSON: <code>{"Senior Surgeon": 0.7, "Surgeon": 0.3}</code>. Missing roles use <code>1/numRoles</code>.</span></div>
@@ -486,7 +511,9 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
         <div class="fb use"><strong>Planning:</strong> Pool-assigned staff contribute availability via Rostering output. No-pool STATIC staff whose primary role matches a surgery stage <code>assigned</code> token appear as individual resources with their <code>weekly_template</code>.</div>
         <div class="fb lim"><strong>Limitations:</strong> <code>pool_assignments</code> has no FK — stale entries if a pool is deleted in DB. <code>contract_id</code> is a string reference — no FK. Role strings are not FK-validated. A single staff change triggers both scheduling AND planning auto-runs (within 10 s each).</div>
         <div class="rels">
-          <span class="rel" style="border-color:var(--dept);color:var(--dept)">Dept → Staff <span class="rel-card">1:N</span></span>
+          <span class="rel" style="border-color:var(--dept);color:var(--dept)">Dept → Staff <span class="rel-card">1:N (optional)</span></span>
+          <span class="rel" style="border-color:var(--dept);color:var(--dept)">Ward → Staff <span class="rel-card">1:N (optional)</span></span>
+          <span class="rel" style="border-color:var(--out);color:var(--out)">Staff → Attendance <span class="rel-card">1:N cascade</span></span>
           <span class="rel" style="border-color:var(--con);color:var(--con)">Contract → Staff <span class="rel-card">1:N (soft)</span></span>
           <span class="rel" style="border-color:var(--hr);color:var(--hr)">Staff ↔ HR Pool <span class="rel-card">N:N (JSON)</span></span>
           <span class="rel" style="border-color:var(--phys);color:var(--phys)">Staff → Requests <span class="rel-card">1:N</span></span>
@@ -527,6 +554,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--phys)"></span>LeaveShiftRequest</div><span class="card-tbl">leave_shift_requests</span></div>
       <div class="card-body">
         <div class="fl">
+          <div class="fr"><span class="fn">id</span><span class="fv">UUID, generated by the DB. Non-UUID path ids get 400. Older rows keep their previous number in <code>metadata.legacy_id</code>.</span></div>
           <div class="fr"><span class="fn">request_type</span><span class="fv"><code>LEAVE</code> (shift stored as <code>V</code>) or <code>SHIFT</code> (preferred shift alias / <code>O</code>; with <code>swap</code> for shift swaps).</span></div>
           <div class="fr"><span class="fn">leave_type_id</span><span class="fv">FK to LeaveType; API input is <code>leave_type_key</code>.</span></div>
           <div class="fr"><span class="fn">status</span><span class="fv"><code>PENDING</code> → <code>APPROVED</code> | <code>REJECTED</code> (final). Swaps stay PENDING through <code>metadata.stage</code> SUPERVISOR → ADMIN.</span></div>
@@ -547,6 +575,45 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
         <div class="fb use"><strong>Accrual job:</strong> daily 00:01 UTC + at boot. Monthly keys on the effective_from day (skipped for good if &lt; 28 days after joining), yearly keys on its day+month; amount = current contract value.</div>
         <div class="fb lim"><strong>Limitation:</strong> only the current period is applied — several missed periods are not back-filled. Unused balance carries over without a cap.</div>
         <div class="rels"><span class="rel" style="border-color:var(--staff);color:var(--staff)">Staff → Accrual <span class="rel-card">1:N cascade</span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ═══ L6c ATTENDANCE ═══ -->
+<section class="sec" id="L6c">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(74,222,128,.12);color:var(--out)">L6c</div>
+    <div>
+      <div class="sec-label" style="color:var(--out)">Workforce Layer</div>
+      <div class="sec-title">Attendance</div>
+      <div class="sec-desc">Whether a staff member was present for a shift on a date. CRUD at <code>/api/attendance</code>; writes need <code>write:attendance</code> (or ADMIN).</div>
+    </div>
+  </div>
+  <div class="grid wide">
+    <div class="card">
+      <div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--out)"></span>Attendance</div><span class="card-tbl">attendances</span></div>
+      <div class="card-body">
+        <div class="fl">
+          <div class="fr"><span class="fn">id</span><span class="fv">UUID, generated by the DB (<code>gen_random_uuid()</code>). Non-UUID path ids get 400.</span></div>
+          <div class="fr"><span class="fn">organization_id</span><span class="fv">From the logged-in user; SUPERADMIN may send it.</span></div>
+          <div class="fr"><span class="fn">staff_id</span><span class="fv">FK → Staff (cascade). API takes and returns the staff <em>code</em>, e.g. <code>STAFF-0020</code>.</span></div>
+          <div class="fr"><span class="fn">shift_id</span><span class="fv">FK → Shift (restrict). Must be ACTIVE and in the same org.</span></div>
+          <div class="fr"><span class="fn">date</span><span class="fv"><code>YYYY-MM-DD</code>.</span></div>
+          <div class="fr"><span class="fn">status</span><span class="fv">Enum <code>AttendanceStatus</code>: <code>PRESENT</code> | <code>ABSENT</code>.</span></div>
+          <div class="fr"><span class="fn">created_by / updated_by</span><span class="fv">FK → User (SET NULL). Always <code>req.user.id</code>; sending them gets 400.</span></div>
+          <div class="fr"><span class="fn">created_at / updated_at</span><span class="fv">Timestamps.</span></div>
+        </div>
+        <div class="fb feat"><strong>Uniqueness:</strong> one entry per (staff, date, shift) — a duplicate gets 409. Indexed on (org, date) for day views.</div>
+        <div class="fb use"><strong>API:</strong> <code>POST</code> takes <code>staff_id</code>, <code>shift_id</code>, <code>date</code>, <code>status</code>; <code>PUT /{id}</code> any of <code>status</code>, <code>shift_id</code>, <code>date</code> (empty body 400). Bodies are strict — unknown fields get 400. <code>GET</code> filters: <code>staffId</code>, <code>shiftId</code>, <code>status</code>, <code>date</code>, <code>from</code>/<code>to</code>. Responses add <code>staff_name</code>, <code>shift_name</code>, <code>shift_alias</code>, <code>created_by_name</code>, <code>updated_by_name</code>.</div>
+        <div class="fb lim"><strong>Limitation:</strong> not compared with the roster or approved leave, and not sent to any solver. Recording attendance for a shift the staff member wasn't rostered on is allowed.</div>
+        <div class="rels">
+          <span class="rel" style="border-color:var(--staff);color:var(--staff)">Staff → Attendance <span class="rel-card">1:N cascade</span></span>
+          <span class="rel" style="border-color:var(--cat);color:var(--cat)">Shift → Attendance <span class="rel-card">1:N restrict</span></span>
+          <span class="rel" style="border-color:var(--access);color:var(--access)">User → Attendance <span class="rel-card">created/updated by</span></span>
+        </div>
       </div>
     </div>
   </div>
@@ -812,6 +879,7 @@ const nodes=[
   {id:'lt',    lbl:'LeaveType',        sub:'entitlement_key',   col:C.cat,   x:1160,y:140, bold:false},
 
   {id:'dept',  lbl:'Department',       sub:'operational pivot', col:C.dept,  x:560, y:260, bold:false},
+  {id:'ward',  lbl:'Ward',             sub:'catalog',           col:C.dept,  x:64,  y:140, bold:false},
 
   {id:'stf',   lbl:'Staff',            sub:'N:N pool_assignments',col:C.staff,x:200, y:380, bold:true},
   {id:'hrp',   lbl:'HR Pool',          sub:'human resource pool',col:C.hr,   x:480, y:380, bold:true},
@@ -819,9 +887,10 @@ const nodes=[
   {id:'nrr',   lbl:'Non-Renewable',    sub:'consumables',       col:C.nonr,  x:940, y:380, bold:false},
   {id:'surg',  lbl:'Surgery',          sub:'procedure booking', col:C.surg,  x:1120,y:380, bold:true},
 
-  {id:'pdc',   lbl:'DemandConfig',     sub:'shift requirements',col:C.hr,   x:340, y:490, bold:true},
-  {id:'lsr',   lbl:'StaffRequest',     sub:'approve → deduct',  col:'#f472b6',x:62,  y:490, bold:false},
-  {id:'acc',   lbl:'EntitlementAccrual',sub:'top-up ledger',    col:C.dept,  x:194, y:490, bold:false},
+  {id:'pdc',   lbl:'DemandConfig',     sub:'shift requirements',col:C.hr,   x:400, y:490, bold:true},
+  {id:'att',   lbl:'Attendance',       sub:'staff·shift·date',  col:C.out,   x:52,  y:490, bold:false},
+  {id:'lsr',   lbl:'StaffRequest',     sub:'approve → deduct',  col:'#f472b6',x:154, y:490, bold:false},
+  {id:'acc',   lbl:'EntitlementAccrual',sub:'top-up ledger',    col:C.dept,  x:276, y:490, bold:false},
   {id:'prs',   lbl:'PoolResource',     sub:'physical in pool',  col:C.hr,   x:540, y:490, bold:true},
   {id:'ru',    lbl:'ResourceUnit',     sub:'per-unit tracking', col:C.renew, x:720, y:490, bold:false},
 
@@ -844,6 +913,9 @@ const edges=[
   {f:'org', t:'lt',    lbl:'1:N', d:false},
   {f:'stf', t:'lsr',   lbl:'1:N', d:false},
   {f:'stf', t:'acc',   lbl:'1:N', d:false},
+  {f:'stf', t:'att',   lbl:'1:N', d:false},
+  {f:'org', t:'ward',  lbl:'1:N', d:false},
+  {f:'ward',t:'stf',   lbl:'1:N opt', d:false},
   {f:'cat', t:'stf',   lbl:'N:N string', d:true},
   {f:'fp',  t:'ctr',   lbl:'appended',  d:true},
   {f:'dept',t:'stf',   lbl:'1:N', d:false},
@@ -926,7 +998,7 @@ edges.forEach(e=>{
 nodes.forEach(n=>{
   const g=document.createElementNS('http://www.w3.org/2000/svg','g');
   g.style.cursor='pointer';
-  g.onclick=()=>{const sec=document.getElementById(n.id==='lt'||n.id==='lsr'||n.id==='acc'?'L6b':n.id==='org'?'L1':n.id==='user'||n.id==='cfg'?'L2':n.id==='cat'?'L3':n.id==='fp'||n.id==='ctr'?'L4':n.id==='dept'?'L5':n.id==='stf'?'L6':n.id==='hrp'||n.id==='pdc'||n.id==='prs'||n.id==='prr'?'L7':n.id==='rrp'||n.id==='ru'||n.id==='rur'?'L8':n.id==='nrr'?'L9':n.id==='surg'?'L10':'L11');if(sec)sec.scrollIntoView({behavior:'smooth'})};
+  g.onclick=()=>{const sec=document.getElementById(n.id==='att'?'L6c':n.id==='ward'?'L5':n.id==='lt'||n.id==='lsr'||n.id==='acc'?'L6b':n.id==='org'?'L1':n.id==='user'||n.id==='cfg'?'L2':n.id==='cat'?'L3':n.id==='fp'||n.id==='ctr'?'L4':n.id==='dept'?'L5':n.id==='stf'?'L6':n.id==='hrp'||n.id==='pdc'||n.id==='prs'||n.id==='prr'?'L7':n.id==='rrp'||n.id==='ru'||n.id==='rur'?'L8':n.id==='nrr'?'L9':n.id==='surg'?'L10':'L11');if(sec)sec.scrollIntoView({behavior:'smooth'})};
 
   const rw=n.lbl.length*6+24, rh=44;
   const rx=n.x-rw/2, ry=n.y-rh/2;

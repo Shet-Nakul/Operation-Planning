@@ -4,6 +4,7 @@ import { z } from 'zod';
 import logger from '../config/logger';
 import { generateStaffId } from '../utils/generateStaffId';
 import { resolveDepartmentName } from '../utils/resolveDepartmentName';
+import { resolveWardName } from '../utils/resolveWardName';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
 import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
 import { provisionStaffUserSafe } from '../services/staffUserProvisioning';
@@ -11,6 +12,13 @@ import { entitlementsForContract } from '../services/staffEntitlements';
 import { ContractSwitchPlan, leaveTypesByKey, planContractSwitch, prorateFirstGrant, recordEntitlementGrant } from '../services/entitlementPeriods';
 import { getOrgFilter } from '../utils/getOrgFilter';
 import { SUPER_ADMIN_ROLE } from '../middlewares/auth';
+
+/** null if the ward is fine (or none was given); otherwise the 400 error message. */
+async function checkWardInOrganization(wardId: number | null | undefined, organizationId: number): Promise<string | null> {
+  if (wardId === null || wardId === undefined) return null;
+  const ward = await prisma.ward.findUnique({ where: { id: wardId }, select: { organization_id: true } });
+  return ward && ward.organization_id === organizationId ? null : `ward_id ${wardId} does not exist in this organization`;
+}
 
 function canAccessOrganization(req: Request, organizationId: number): boolean {
   const user = (req as any).user;
@@ -56,7 +64,9 @@ const staffSchema = z.object({
     profile_picture: z.string().optional(),
   }),
   professional_primary_details: z.object({
-    department_id: z.number().optional(),
+    // Both optional; null on update clears it (staff can have no department and/or no ward).
+    department_id: z.number().nullable().optional(),
+    ward_id: z.number().nullable().optional(),
     designation: z.string().optional(),
     contract_id: z.string().optional(),
     supervisor: z.string().optional(),
@@ -124,6 +134,9 @@ export async function createStaff(req: Request, res: Response) {
     const nextNumber = maxNumber + 1;
     const staff_id = generateStaffId(validatedData.personal_details.name, nextNumber);
 
+    const wardError = await checkWardInOrganization(validatedData.professional_primary_details.ward_id, validatedData.organization_id);
+    if (wardError) return res.status(400).json({ error: wardError });
+
     const staff = await prisma.staff.create({
       data: {
         organization_id: validatedData.organization_id,
@@ -134,8 +147,10 @@ export async function createStaff(req: Request, res: Response) {
         email: validatedData.personal_details.email,
         profile_picture: validatedData.personal_details.profile_picture,
         
-        department_id: validatedData.professional_primary_details.department_id,
+        department_id: validatedData.professional_primary_details.department_id ?? null,
         department: await resolveDepartmentName(validatedData.professional_primary_details.department_id),
+        ward_id: validatedData.professional_primary_details.ward_id ?? null,
+        ward: await resolveWardName(validatedData.professional_primary_details.ward_id),
         designation: validatedData.professional_primary_details.designation,
         contract_id: validatedData.professional_primary_details.contract_id,
         contract_assigned_at: validatedData.professional_primary_details.contract_id ? new Date() : null,
@@ -231,6 +246,12 @@ export async function updateStaff(req: Request, res: Response) {
       if (validatedData.professional_primary_details.department_id !== undefined) {
         updateData.department_id = validatedData.professional_primary_details.department_id;
         updateData.department = await resolveDepartmentName(validatedData.professional_primary_details.department_id);
+      }
+      if (validatedData.professional_primary_details.ward_id !== undefined) {
+        const wardError = await checkWardInOrganization(validatedData.professional_primary_details.ward_id, existingStaff.organization_id);
+        if (wardError) return res.status(400).json({ error: wardError });
+        updateData.ward_id = validatedData.professional_primary_details.ward_id;
+        updateData.ward = await resolveWardName(validatedData.professional_primary_details.ward_id);
       }
       if (validatedData.professional_primary_details.designation) updateData.designation = validatedData.professional_primary_details.designation;
       const newContractId = validatedData.professional_primary_details.contract_id;

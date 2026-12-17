@@ -87,6 +87,14 @@ const departmentSchema = z.object({
   status: z.string().optional(),
 });
 
+// Schema for Ward (same shape as Department)
+const wardSchema = z.object({
+  organization_id: z.number(),
+  name: z.string().regex(nameRegex, nameValidationMessage),
+  description: z.string().optional(),
+  status: z.string().optional(),
+});
+
 // Schema for Shift
 const shiftSchema = z.object({
   organization_id: z.number(),
@@ -181,6 +189,11 @@ async function checkSpecializationUsage(_organizationId: number, _name: string):
   return [];
 }
 
+async function checkWardUsage(wardId: number): Promise<string[]> {
+  const count = await prisma.staff.count({ where: { ward_id: wardId } });
+  return count > 0 ? [`${count} staff member(s)`] : [];
+}
+
 async function checkDepartmentUsage(departmentId: number): Promise<string[]> {
   const usages: string[] = [];
   const [staffCount, poolCount, surgeryCount] = await Promise.all([
@@ -194,7 +207,7 @@ async function checkDepartmentUsage(departmentId: number): Promise<string[]> {
   return usages;
 }
 
-async function checkShiftUsage(organizationId: number, shift: { name: string; alias: string }): Promise<string[]> {
+async function checkShiftUsage(organizationId: number, shift: { id: number; name: string; alias: string }): Promise<string[]> {
   const usages: string[] = [];
 
   const staff = await prisma.staff.findMany({ where: { organization_id: organizationId }, select: { weekly_template: true } });
@@ -212,6 +225,9 @@ async function checkShiftUsage(organizationId: number, shift: { name: string; al
     p.demand_configs.some(dc => ((dc.demand_matrix as Array<{ shift?: string }>) || []).some(row => row.shift === shift.name))
   ).length;
   if (poolCount > 0) usages.push(`${poolCount} resource pool demand configuration(s)`);
+
+  const attendanceCount = await prisma.attendance.count({ where: { shift_id: shift.id } });
+  if (attendanceCount > 0) usages.push(`${attendanceCount} attendance entr${attendanceCount === 1 ? 'y' : 'ies'}`);
 
   return usages;
 }
@@ -618,6 +634,67 @@ export async function deleteDepartment(req: Request, res: Response) {
     res.status(200).json({ success: true, message: 'Department deleted successfully' });
   } catch (err: any) {
     return handleCatalogError(err, res, 'department');
+  }
+}
+
+// --- Wards ---
+export async function createWard(req: Request, res: Response) {
+  try {
+    const validatedData = wardSchema.parse(req.body);
+    const ward = await prisma.ward.create({ data: validatedData });
+    res.status(201).json({ success: true, data: ward, message: 'Ward created successfully' });
+  } catch (err: any) {
+    return handleCatalogError(err, res, 'ward');
+  }
+}
+
+export async function getWards(req: Request, res: Response) {
+  try {
+    const wards = await prisma.ward.findMany({
+      where: getOrgFilter(req),
+    });
+    res.json({ success: true, data: wards });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to retrieve wards' });
+  }
+}
+
+export async function updateWard(req: Request, res: Response) {
+  try {
+    const { id } = req.params;
+    const existing = await prisma.ward.findUnique({ where: { id: Number(id) } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Ward not found' });
+    }
+    const validatedData = wardSchema.partial().parse(req.body);
+    const ward = await prisma.$transaction(async (tx) => {
+      const updated = await tx.ward.update({ where: { id: Number(id) }, data: validatedData });
+      // Keep Staff.ward (the ward's name) in step with a rename.
+      if (updated.name !== existing.name) {
+        await tx.staff.updateMany({ where: { ward_id: updated.id }, data: { ward: updated.name } });
+      }
+      return updated;
+    });
+    res.json({ success: true, data: ward, message: 'Ward updated successfully' });
+  } catch (err: any) {
+    return handleCatalogError(err, res, 'ward');
+  }
+}
+
+export async function deleteWard(req: Request, res: Response) {
+  try {
+    const { id } = req.params;
+    const existing = await prisma.ward.findUnique({ where: { id: Number(id) } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Ward not found' });
+    }
+    const usages = await checkWardUsage(existing.id);
+    if (blockDeleteIfInUse(res, 'ward', usages)) return;
+
+    await prisma.ward.delete({ where: { id: Number(id) } });
+    res.status(200).json({ success: true, message: 'Ward deleted successfully' });
+  } catch (err: any) {
+    return handleCatalogError(err, res, 'ward');
   }
 }
 

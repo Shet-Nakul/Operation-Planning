@@ -4386,7 +4386,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
   ],
   "leaveShiftRequests": [
     {
-      "id": 1,
+      "id": "00000000-0000-4000-8000-000000000001",
       "organization_id": 1,
       "staff_id": 1,
       "request_type": "SHIFT",
@@ -4399,6 +4399,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-11T05:34:38.688Z",
       "updated_by_at": "2026-10-11T05:56:40.979Z",
       "metadata": {
+        "legacy_id": 1,
         "pool_id": null,
         "updated_by": 1,
         "reviewed_at": "2026-10-11T05:56:40.979Z",
@@ -4412,7 +4413,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-11T05:56:40.983Z"
     },
     {
-      "id": 2,
+      "id": "00000000-0000-4000-8000-000000000002",
       "organization_id": 1,
       "staff_id": 1,
       "request_type": "LEAVE",
@@ -4425,6 +4426,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-11T05:36:24.524Z",
       "updated_by_at": "2026-10-11T05:57:27.556Z",
       "metadata": {
+        "legacy_id": 2,
         "pool_id": null,
         "updated_by": 1,
         "reviewed_at": "2026-10-11T05:57:27.556Z",
@@ -4438,7 +4440,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-11T05:57:27.558Z"
     },
     {
-      "id": 3,
+      "id": "00000000-0000-4000-8000-000000000003",
       "organization_id": 1,
       "staff_id": 1,
       "request_type": "LEAVE",
@@ -4451,6 +4453,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-11T09:39:35.960Z",
       "updated_by_at": "2026-10-11T09:40:00.654Z",
       "metadata": {
+        "legacy_id": 3,
         "pool_id": null,
         "updated_by": 1,
         "reviewed_at": "2026-10-11T09:40:00.654Z",
@@ -4464,7 +4467,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-11T09:40:00.658Z"
     },
     {
-      "id": 4,
+      "id": "00000000-0000-4000-8000-000000000004",
       "organization_id": 1,
       "staff_id": 2,
       "request_type": "SHIFT",
@@ -4477,6 +4480,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-11T09:41:07.435Z",
       "updated_by_at": "2026-10-11T09:41:14.348Z",
       "metadata": {
+        "legacy_id": 4,
         "pool_id": null,
         "updated_by": 1,
         "reviewed_at": "2026-10-11T09:41:14.348Z",
@@ -4490,7 +4494,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-11T09:41:14.350Z"
     },
     {
-      "id": 5,
+      "id": "00000000-0000-4000-8000-000000000005",
       "organization_id": 1,
       "staff_id": 1,
       "request_type": "SHIFT",
@@ -4503,6 +4507,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-25T19:04:18.039Z",
       "updated_by_at": "2026-10-25T19:12:39.355Z",
       "metadata": {
+        "legacy_id": 5,
         "swap": true,
         "stage": "COLLEAGUE",
         "pool_id": null,
@@ -4531,7 +4536,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-25T19:12:39.356Z"
     },
     {
-      "id": 6,
+      "id": "00000000-0000-4000-8000-000000000006",
       "organization_id": 1,
       "staff_id": 6,
       "request_type": "LEAVE",
@@ -4544,6 +4549,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-29T04:09:34.011Z",
       "updated_by_at": "2026-10-29T04:11:56.210Z",
       "metadata": {
+        "legacy_id": 6,
         "pool_id": null,
         "updated_by": 24,
         "reviewed_at": "2026-10-29T04:11:56.210Z",
@@ -4556,7 +4562,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-29T04:11:56.214Z"
     },
     {
-      "id": 7,
+      "id": "00000000-0000-4000-8000-000000000007",
       "organization_id": 1,
       "staff_id": 6,
       "request_type": "SHIFT",
@@ -4569,6 +4575,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-29T04:13:53.028Z",
       "updated_by_at": "2026-10-29T05:06:22.029Z",
       "metadata": {
+        "legacy_id": 7,
         "swap": true,
         "stage": "ADMIN",
         "pool_id": null,
@@ -4605,7 +4612,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-29T05:06:22.038Z"
     },
     {
-      "id": 8,
+      "id": "00000000-0000-4000-8000-000000000008",
       "organization_id": 1,
       "staff_id": 14,
       "request_type": "LEAVE",
@@ -4618,6 +4625,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-29T17:35:42.919Z",
       "updated_by_at": "2026-10-29T17:39:10.213Z",
       "metadata": {
+        "legacy_id": 8,
         "pool_id": null,
         "updated_by": 24,
         "reviewed_at": "2026-10-29T17:39:10.213Z",
@@ -4630,7 +4638,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "updated_at": "2026-10-29T17:39:10.214Z"
     },
     {
-      "id": 9,
+      "id": "00000000-0000-4000-8000-000000000009",
       "organization_id": 1,
       "staff_id": 14,
       "request_type": "SHIFT",
@@ -4643,6 +4651,7 @@ export const snapshot: Record<string, Record<string, unknown>[]> = {
       "requested_by_at": "2026-10-29T17:42:20.498Z",
       "updated_by_at": "2026-10-29T17:43:35.879Z",
       "metadata": {
+        "legacy_id": 9,
         "swap": true,
         "stage": "ADMIN",
         "pool_id": null,

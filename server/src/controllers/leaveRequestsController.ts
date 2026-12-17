@@ -235,10 +235,21 @@ export async function getStaffRequests(req: Request, res: Response) {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Staff request ids are UUIDs; anything else is a 400 before touching the database. */
+function requestIdFrom(req: Request, res: Response): string | null {
+  const id = String(req.params.id);
+  if (UUID_RE.test(id)) return id;
+  res.status(400).json({ error: 'Invalid request id: must be a UUID' });
+  return null;
+}
+
 export async function getStaffRequestById(req: Request, res: Response) {
   try {
-    const { id } = req.params;
-    const request = await prisma.leaveShiftRequest.findUnique({ where: { id: Number(id) }, include: { leave_type: true, staff: true } });
+    const id = requestIdFrom(req, res);
+    if (!id) return;
+    const request = await prisma.leaveShiftRequest.findUnique({ where: { id }, include: { leave_type: true, staff: true } });
     if (!request) return res.status(404).json({ error: 'Leave/shift request not found' });
     if (request.organization_id !== getResolvedOrgId(req)) {
       return res.status(403).json({ error: 'Insufficient permissions' });
@@ -260,8 +271,9 @@ export async function getStaffRequestById(req: Request, res: Response) {
 
 export async function updateStaffRequest(req: Request, res: Response) {
   try {
-    const { id } = req.params;
-    const existingRequest = await prisma.leaveShiftRequest.findUnique({ where: { id: Number(id) }, include: { leave_type: true, staff: true } });
+    const id = requestIdFrom(req, res);
+    if (!id) return;
+    const existingRequest = await prisma.leaveShiftRequest.findUnique({ where: { id }, include: { leave_type: true, staff: true } });
     if (!existingRequest) return res.status(404).json({ error: 'Leave/shift request not found' });
     if (existingRequest.organization_id !== getResolvedOrgId(req)) {
       return res.status(403).json({ error: 'Insufficient permissions' });
@@ -382,8 +394,9 @@ export async function updateStaffRequest(req: Request, res: Response) {
 
 export async function deleteStaffRequest(req: Request, res: Response) {
   try {
-    const { id } = req.params;
-    const existingRequest = await prisma.leaveShiftRequest.findUnique({ where: { id: Number(id) } });
+    const id = requestIdFrom(req, res);
+    if (!id) return;
+    const existingRequest = await prisma.leaveShiftRequest.findUnique({ where: { id } });
     if (!existingRequest) return res.status(404).json({ error: 'Leave/shift request not found' });
     if (existingRequest.organization_id !== getResolvedOrgId(req)) {
       return res.status(403).json({ error: 'Insufficient permissions' });

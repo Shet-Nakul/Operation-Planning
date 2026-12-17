@@ -26,6 +26,8 @@ const staffExample = {
   profile_picture: null,
   department_id: 1,
   department: 'Surgery',
+  ward_id: 2,
+  ward: 'General Ward',
   designation: 'Charge Nurse',
   contract_id: 'DYN-0001',
   contract_assigned_at: '2026-09-27T16:44:03.047Z',
@@ -87,7 +89,19 @@ export const staffDocs = {
                 professional_primary_details: {
                   type: 'object',
                   properties: {
-                    department_id: { type: 'number' },
+                    department_id: {
+                      type: 'number',
+                      nullable: true,
+                      description: 'Optional. Sets `department` to that department\'s name. Send null on update to remove the department.',
+                    },
+                    ward_id: {
+                      type: 'number',
+                      nullable: true,
+                      example: 2,
+                      description:
+                        'Optional ward from `/api/catalogs/wards` (must belong to the same organization, else 400). Sets `ward` to that ward\'s name. ' +
+                        'Send null on update to remove the ward. A staff member can have a ward, a department, both or neither.',
+                    },
                     designation: { type: 'string' },
                     contract_id: {
                       type: 'string',
@@ -232,6 +246,14 @@ export const staffDocs = {
               changeContract: {
                 summary: 'Move to another contract: old one settled pro-rata if held < 364 days, then the new one added',
                 value: { professional_primary_details: { contract_id: 'STA-0001' } },
+              },
+              changeWard: {
+                summary: 'Move to another ward (department unchanged)',
+                value: { professional_primary_details: { ward_id: 3 } },
+              },
+              removeWardAndDepartment: {
+                summary: 'Remove ward and department',
+                value: { professional_primary_details: { ward_id: null, department_id: null } },
               },
               contactDetails: {
                 summary: 'Other updates leave availableEntitlements unchanged',

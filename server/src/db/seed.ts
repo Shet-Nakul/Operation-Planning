@@ -2066,9 +2066,10 @@ async function main() {
 
   if (staff_dr_sarah) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 1 },
+      where: { id: '00000000-0000-4000-8000-000000000001' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000001',
         organization_id: org.id,
         staff_id: staff_dr_sarah.id,
         request_type: 'LEAVE',
@@ -2085,9 +2086,10 @@ async function main() {
 
   if (staff_james && ssnPool) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 2 },
+      where: { id: '00000000-0000-4000-8000-000000000002' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000002',
         organization_id: org.id,
         staff_id: staff_james.id,
         request_type: 'SHIFT',
@@ -2104,9 +2106,10 @@ async function main() {
 
   if (staff_jessica && icuPool) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 3 },
+      where: { id: '00000000-0000-4000-8000-000000000003' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000003',
         organization_id: org.id,
         staff_id: staff_jessica.id,
         request_type: 'SHIFT',
@@ -2125,9 +2128,10 @@ async function main() {
   const staff_emma = await prisma.staff.findUnique({ where: { staff_id: 'STAFF-0022' } });
   if (staff_emma && sickLeave) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 4 },
+      where: { id: '00000000-0000-4000-8000-000000000004' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000004',
         organization_id: org.id,
         staff_id: staff_emma.id,
         request_type: 'LEAVE',

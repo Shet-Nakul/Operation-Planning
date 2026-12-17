@@ -4,10 +4,10 @@ import { triggerProcess, getProcessState, registerSchedulingCompletionHook } fro
 // Per-organization count of pending changes (Contract/Staff/ResourcePool create-update-delete)
 // that have arrived since the last completed rostering run.
 const dirtyCounters = new Map<number, number>();
-type SwapRosteringJob = { organizationId: number; requestId: number; poolIds: string[]; startDate: string; endDate: string };
-const swapJobs = new Map<number, SwapRosteringJob>();
+type SwapRosteringJob = { organizationId: number; requestId: string; poolIds: string[]; startDate: string; endDate: string };
+const swapJobs = new Map<string, SwapRosteringJob>();
 let starting = false;
-let activeRun: { organizationId: number; dirtyCount: number; requestIds: number[] } | null = null;
+let activeRun: { organizationId: number; dirtyCount: number; requestIds: string[] } | null = null;
 
 export function queueSwapRostering(job: SwapRosteringJob): void {
   if (!job.poolIds.length) throw new Error('Shift swap rostering requires at least one assigned pool');

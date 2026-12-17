@@ -16,6 +16,7 @@ import { rosteringDocs } from './rostering';
 import { surgeriesDocs } from './surgeries';
 import { planningDocs } from './planning';
 import { leaveRequestsDocs } from './leaveRequests';
+import { attendanceDocs } from './attendance';
 
 export const swaggerDocs: OpenAPIV3.Document = {
   openapi: '3.0.0',
@@ -56,5 +57,6 @@ export const swaggerDocs: OpenAPIV3.Document = {
     ...surgeriesDocs,
     ...planningDocs,
     ...leaveRequestsDocs,
+    ...attendanceDocs,
   } as any,
 };

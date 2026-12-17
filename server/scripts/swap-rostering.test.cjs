@@ -91,7 +91,7 @@ test('swap queue retries failed starts and retains approvals arriving during an 
   try {
     const queue = require('../src/services/schedulingAutoTrigger');
     queue.startSchedulingAutoTrigger();
-    const job = { organizationId: 5, requestId: 10, poolIds: ['POOL-1'], startDate: '2026-11-12', endDate: '2027-01-12' };
+    const job = { organizationId: 5, requestId: 'req-10', poolIds: ['POOL-1'], startDate: '2026-11-12', endDate: '2027-01-12' };
     queue.queueSwapRostering(job);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.length, 1);
@@ -101,7 +101,7 @@ test('swap queue retries failed starts and retains approvals arriving during an 
     assert.equal(calls.length, 2);
     assert.deepEqual(calls[1].options.poolIds, ['POOL-1']);
     assert.equal(calls[1].options.endDate.toISOString().slice(0, 10), '2027-01-12');
-    queue.queueSwapRostering({ ...job, requestId: 11, poolIds: ['POOL-2'] });
+    queue.queueSwapRostering({ ...job, requestId: 'req-11', poolIds: ['POOL-2'] });
     assert.equal(calls.length, 2);
     running = false;
     completion(5, true);

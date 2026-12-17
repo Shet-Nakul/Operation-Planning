@@ -27,11 +27,11 @@ async function restoreSnapshot(): Promise<void> {
     const rows = (snapshot[model.key] ?? []) as Row[];
     if (rows.length === 0) continue;
     const delegate = (prisma as unknown as Record<string, {
-      upsert: (args: { where: { id: number }; update: Row; create: Row }) => Promise<unknown>;
+      upsert: (args: { where: { id: number | string }; update: Row; create: Row }) => Promise<unknown>;
     }>)[model.delegate];
     for (const row of rows) {
       await delegate.upsert({
-        where: { id: row.id as number },
+        where: { id: row.id as number | string }, // numeric ids, or UUIDs (leave_shift_requests)
         update: {},
         create: toCreateData(row),
       });
@@ -41,8 +41,11 @@ async function restoreSnapshot(): Promise<void> {
 }
 
 // Keep autoincrement sequences ahead of the explicit IDs we just inserted.
+// Tables with UUID ids (e.g. leave_shift_requests) have no sequence and are skipped.
 async function resetSequences(): Promise<void> {
   for (const model of SEED_MODELS) {
+    const [{ seq }] = await prisma.$queryRawUnsafe<{ seq: string | null }[]>(`SELECT pg_get_serial_sequence('${model.table}', 'id') AS seq`);
+    if (!seq) continue;
     await prisma.$executeRawUnsafe(
       `SELECT setval(pg_get_serial_sequence('${model.table}', 'id'), COALESCE((SELECT MAX(id) FROM "${model.table}"), 1))`,
     );

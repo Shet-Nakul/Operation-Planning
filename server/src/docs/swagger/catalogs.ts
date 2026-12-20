@@ -362,7 +362,7 @@ export const catalogsDocs = {
     put: {
       tags: ['Catalogs'],
       summary: 'Update Ward',
-      description: 'Renaming a ward also updates the `ward` name on every staff member assigned to it.',
+      description: 'Renaming a ward also updates the `ward` name on every staff member and resource pool assigned to it.',
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }],
       requestBody: {
         content: {
@@ -387,12 +387,12 @@ export const catalogsDocs = {
     delete: {
       tags: ['Catalogs'],
       summary: 'Delete Ward',
-      description: 'Fails with 409 if any staff member is assigned to the ward - deactivate it instead by setting status to "INACTIVE".',
+      description: 'Fails with 409 if any staff member or resource pool is assigned to the ward - deactivate it instead by setting status to "INACTIVE".',
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }],
       responses: {
         200: { description: 'Deleted' },
         404: { description: 'Ward not found' },
-        409: { description: 'Ward is assigned to staff and cannot be deleted' },
+        409: { description: 'Ward is assigned to staff or resource pools and cannot be deleted' },
       },
     },
   },

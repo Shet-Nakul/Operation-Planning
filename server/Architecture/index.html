@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>System Overview — Hospital Scheduling System</title>
+<style>
+:root{
+  --bg:#0b0f1a;--surf:#111827;--s2:#1a2235;--s3:#1e293b;
+  --bdr:#1e2d45;--bdr2:#2d3f58;
+  --text:#e2e8f0;--muted:#64748b;--dim:#94a3b8;
+  --org:#38bdf8;--access:#a78bfa;--cat:#34d399;--con:#fb923c;
+  --dept:#fbbf24;--staff:#60a5fa;--hr:#818cf8;--phys:#f472b6;
+  --renew:#e879f9;--nonr:#f97316;--surg:#f87171;--out:#4ade80;
+  --mono:ui-monospace,'Cascadia Code',Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);font-size:13.5px;line-height:1.7}
+a{color:var(--org)}
+code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px;border-radius:3px;color:var(--text);border:1px solid var(--bdr)}
+
+.shell{display:flex;min-height:100vh}
+.sidebar{width:220px;flex-shrink:0;position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--surf);border-right:1px solid var(--bdr);padding:22px 0 40px;scrollbar-width:thin}
+.sb-logo{padding:0 16px 14px;border-bottom:1px solid var(--bdr);margin-bottom:10px}
+.sb-logo-t{font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.sb-logo-s{font-size:9.5px;color:var(--muted);opacity:.5;margin-top:2px}
+.sb-grp{font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:10px 16px 3px;opacity:.45}
+.sb-link{display:flex;align-items:center;gap:7px;padding:4px 16px;font-size:11.5px;color:var(--dim);text-decoration:none;border-left:2px solid transparent;transition:all .1s}
+.sb-link:hover,.sb-link.active{color:var(--text);background:var(--s2)}
+.sb-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+@media(max-width:840px){.sidebar{display:none}}
+.content{flex:1;min-width:0;padding:44px 5vw 100px}
+@media(max-width:600px){.content{padding:28px 16px 80px}}
+
+.hero{margin-bottom:40px;padding-bottom:30px;border-bottom:1px solid var(--bdr)}
+.eyebrow{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.hero h1{overflow-wrap:anywhere;font-size:28px;font-weight:800;letter-spacing:-.4px;line-height:1.15;margin-bottom:10px}
+.hero h1 span{color:var(--org)}
+.hero p{font-size:13.5px;color:var(--dim);max-width:720px;line-height:1.65}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:22px}
+.stat{background:var(--surf);border:1px solid var(--bdr);border-radius:8px;padding:12px 14px}
+.stat-n{font-size:24px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+.stat-l{font-size:10.5px;color:var(--muted);margin-top:3px}
+
+.sec{margin-bottom:56px;scroll-margin-top:28px}
+.sec-hd{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid var(--bdr)}
+.sec-badge{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0}
+.sec-label{font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;margin-bottom:1px}
+.sec-title{font-size:19px;font-weight:800;letter-spacing:-.3px}
+.sec-desc{font-size:12px;color:var(--dim);margin-top:2px}
+
+.panel{background:var(--surf);border:1px solid var(--bdr);border-radius:10px;overflow:auto;padding:18px}
+.panel svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.panel svg.map{min-width:760px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:10.5px;color:var(--dim);margin-top:10px}
+.legend i{display:inline-block;width:22px;height:0;border:0;border-top:1.5px solid var(--bdr2);border-radius:0;vertical-align:middle;margin-right:5px}
+.legend i.ws{border-top-style:dashed;border-top-color:var(--out)}
+.legend i.jb{border-top-style:dashed;border-top-color:var(--dept)}
+
+/* feature cards */
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+.fcard{background:var(--surf);border:1px solid var(--bdr);border-radius:8px;padding:13px 14px;display:flex;flex-direction:column;gap:7px;border-top:3px solid var(--c)}
+.fcard{min-width:0;overflow-wrap:anywhere}
+.fcard h3{font-size:13px;font-weight:800;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}
+.fcard h3 small{font-family:var(--mono);font-size:9.5px;font-weight:400;color:var(--muted);background:var(--s2);border:1px solid var(--bdr);padding:0 6px;border-radius:4px}
+.fcard p{font-size:11.5px;color:var(--dim);line-height:1.55}
+.fcard ul{list-style:none;display:flex;flex-direction:column;gap:3px}
+.fcard li{font-size:11px;color:var(--dim);line-height:1.45;padding-left:12px;position:relative}
+.fcard li::before{content:'';position:absolute;left:2px;top:7px;width:4px;height:4px;border-radius:50%;background:var(--c)}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:4px}
+.tag{font-family:var(--mono);font-size:9.5px;color:var(--c);border:1px solid var(--bdr2);border-radius:10px;padding:0 7px}
+.tag.new{color:var(--out);border-color:rgba(74,222,128,.4)}
+.fcard a.more{font-size:10.5px;text-decoration:none}
+
+/* pipeline */
+.pipe{display:flex;align-items:stretch;gap:0;overflow-x:auto;padding-bottom:6px}
+.step{flex:1;min-width:150px;background:var(--surf);border:1px solid var(--bdr);border-radius:8px;padding:11px 12px;position:relative}
+.step .n{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.step h4{font-size:12px;font-weight:800;margin:2px 0 5px}
+.step p{font-size:11px;color:var(--dim);line-height:1.5}
+.step .err{display:block;font-family:var(--mono);font-size:9.5px;color:var(--surg);margin-top:6px}
+.arrow{flex:0 0 22px;display:flex;align-items:center;justify-content:center;color:var(--bdr2);font-size:16px}
+
+/* workflow tabs */
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tab{font:inherit;font-size:11.5px;font-weight:700;color:var(--dim);background:var(--surf);border:1px solid var(--bdr);border-radius:16px;padding:4px 13px;cursor:pointer}
+.tab[aria-selected="true"]{color:var(--bg);background:var(--org);border-color:var(--org)}
+.wf{display:none}.wf.on{display:block}
+.wf-note{font-size:11.5px;color:var(--dim);margin-top:12px;line-height:1.6;max-width:900px}
+.wf-note strong{color:var(--text)}
+
+/* timeline */
+.jobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.job{background:var(--surf);border:1px solid var(--bdr);border-radius:8px;padding:12px 14px;border-left:3px solid var(--c)}
+.job .when{font-family:var(--mono);font-size:11px;color:var(--c);font-weight:700}
+.job h4{font-size:12.5px;font-weight:800;margin:3px 0 4px}
+.job p{font-size:11px;color:var(--dim);line-height:1.5}
+.job .src{font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-top:6px;display:block}
+.off{opacity:.6}
+.badge-off{font-size:9px;font-weight:800;color:var(--surg);border:1px solid rgba(248,113,113,.4);border-radius:8px;padding:0 6px;margin-left:6px;vertical-align:middle}
+
+/* tables */
+.rtable{width:100%;border-collapse:collapse;font-size:11.5px}
+.rtable th{text-align:left;padding:6px 10px;font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--bdr);white-space:nowrap}
+.rtable td{padding:7px 10px;border-bottom:1px solid var(--bdr);vertical-align:top;color:var(--dim)}
+.rtable td:first-child{color:var(--text)}
+.rtable tr:hover td{background:var(--s2)}
+.yes{color:var(--out);font-weight:800}.no{color:var(--muted)}
+
+/* endpoints */
+.ep-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.ep-tools input{flex:1;min-width:200px;font:inherit;font-size:12px;color:var(--text);background:var(--surf);border:1px solid var(--bdr2);border-radius:6px;padding:7px 10px}
+.ep-tools input:focus{outline:2px solid var(--org);outline-offset:-1px}
+.ep-count{font-size:11px;color:var(--muted)}
+.ep-group{background:var(--surf);border:1px solid var(--bdr);border-radius:8px;margin-bottom:8px;overflow:hidden}
+.ep-group summary{cursor:pointer;padding:9px 13px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:8px;list-style:none}
+.ep-group summary::-webkit-details-marker{display:none}
+.ep-group summary::before{content:'▸';color:var(--muted);font-size:10px;transition:transform .15s}
+.ep-group[open] summary::before{transform:rotate(90deg)}
+.ep-group summary .cnt{font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-left:auto}
+.ep-row{display:grid;grid-template-columns:62px minmax(0,1.2fr) minmax(0,2fr);gap:10px;padding:6px 13px;border-top:1px solid var(--bdr);font-size:11.5px;align-items:baseline}
+.ep-row .p{font-family:var(--mono);font-size:10.5px;color:var(--text);word-break:break-all}
+.ep-row .d{color:var(--dim);line-height:1.45}
+@media(max-width:640px){.ep-row{grid-template-columns:56px 1fr}.ep-row .d{grid-column:1 / -1}}
+.m{font-family:var(--mono);font-size:9.5px;font-weight:800;padding:1px 0;border-radius:4px;text-align:center;width:52px;display:inline-block}
+.m.GET{background:rgba(56,189,248,.12);color:var(--org)}
+.m.POST{background:rgba(74,222,128,.12);color:var(--out)}
+.m.PUT,.m.PATCH{background:rgba(251,191,36,.12);color:var(--dept)}
+.m.DELETE{background:rgba(248,113,113,.12);color:var(--surg)}
+
+.gaps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px}
+.gap{background:rgba(248,113,113,.06);border:1px solid var(--bdr);border-left:2px solid var(--surg);border-radius:0 6px 6px 0;padding:9px 12px;font-size:11.5px;color:var(--dim);line-height:1.55}
+.gap strong{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<nav class="sidebar">
+  <div class="sb-logo">
+    <div class="sb-logo-t">System Overview</div>
+    <div class="sb-logo-s">Hospital Scheduling System</div>
+  </div>
+  <div class="sb-grp">Big picture</div>
+  <a class="sb-link" href="#context"><span class="sb-dot" style="background:var(--org)"></span>System map</a>
+  <a class="sb-link" href="#features"><span class="sb-dot" style="background:var(--cat)"></span>Feature map</a>
+  <div class="sb-grp">How it works</div>
+  <a class="sb-link" href="#pipeline"><span class="sb-dot" style="background:var(--access)"></span>Request pipeline</a>
+  <a class="sb-link" href="#workflows"><span class="sb-dot" style="background:var(--phys)"></span>Workflows</a>
+  <a class="sb-link" href="#jobs"><span class="sb-dot" style="background:var(--dept)"></span>Background jobs</a>
+  <a class="sb-link" href="#triggers"><span class="sb-dot" style="background:var(--out)"></span>What triggers re-solving</a>
+  <div class="sb-grp">Reference</div>
+  <a class="sb-link" href="#endpoints"><span class="sb-dot" style="background:var(--staff)"></span>Endpoint catalogue</a>
+  <a class="sb-link" href="#gaps"><span class="sb-dot" style="background:var(--surg)"></span>Known gaps</a>
+  <div class="sb-grp">Deep dives</div>
+  <a class="sb-link" href="data-model.html"><span class="sb-dot" style="background:var(--muted)"></span>Data Model ↗</a>
+  <a class="sb-link" href="entitlements-and-leave.html"><span class="sb-dot" style="background:var(--muted)"></span>Entitlements &amp; Leave ↗</a>
+  <a class="sb-link" href="payload-reference.html"><span class="sb-dot" style="background:var(--muted)"></span>Payload Reference ↗</a>
+</nav>
+
+<main class="content">
+
+<div class="hero">
+  <div class="eyebrow">System Reference · Start here</div>
+  <h1>Hospital Scheduling API — <span>feature overview</span></h1>
+  <p>The backend manages a hospital's staff, contracts, leave, attendance, staffing pools, physical resources and surgery bookings. It doesn't solve schedules itself: it prepares payloads and streams them to two external solvers over WebSocket — one for the <strong>staff roster</strong>, one for <strong>surgery planning</strong> — and stores what comes back. Express + TypeScript + Prisma + PostgreSQL.</p>
+  <div class="stats">
+    <div class="stat"><div class="stat-n" style="color:var(--org)">151</div><div class="stat-l">REST endpoints in 20 route groups</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--cat)">14</div><div class="stat-l">catalogs under <code>/api/catalogs</code></div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--out)">2</div><div class="stat-l">external solver pipelines</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--dept)">4</div><div class="stat-l">background jobs (1 disabled)</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--access)">4</div><div class="stat-l">roles: SUPERADMIN · ADMIN · USER · view-only</div></div>
+  </div>
+</div>
+
+<!-- ═══ SYSTEM MAP ═══ -->
+<section class="sec" id="context">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(56,189,248,.12);color:var(--org)">⬡</div>
+    <div>
+      <div class="sec-label" style="color:var(--org)">Big picture</div>
+      <div class="sec-title">System map</div>
+      <div class="sec-desc">Who talks to the API, what's inside it, and what it talks to.</div>
+    </div>
+  </div>
+  <div class="panel">
+    <svg class="map" viewBox="0 0 1100 470" width="1100" role="img" aria-label="System map: clients call the API, which uses PostgreSQL and two WebSocket solvers, with background jobs inside">
+      <defs>
+        <marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#2d3f58"/></marker>
+        <marker id="ag" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#4ade80"/></marker>
+        <marker id="ay" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#fbbf24"/></marker>
+      </defs>
+      <style>
+        .bx{fill:#1a2235;stroke:#1e2d45}
+        .t{font:700 12px -apple-system,sans-serif;fill:#e2e8f0}
+        .s{font:9.5px ui-monospace,monospace;fill:#94a3b8}
+        .h{font:800 9px -apple-system,sans-serif;letter-spacing:.12em;fill:#64748b}
+        .ln{fill:none;stroke:#2d3f58;stroke-width:1.5}
+        .lb{font:9px ui-monospace,monospace;fill:#94a3b8}
+      </style>
+
+      <!-- clients -->
+      <text class="h" x="20" y="34">CLIENTS</text>
+      <rect class="bx" x="20" y="48" width="180" height="56" rx="7"/><rect x="20" y="48" width="180" height="3" rx="1" fill="#38bdf8"/>
+      <text class="t" x="34" y="73">client/</text><text class="s" x="34" y="90">admin web app</text>
+      <rect class="bx" x="20" y="120" width="180" height="56" rx="7"/><rect x="20" y="120" width="180" height="3" rx="1" fill="#38bdf8"/>
+      <text class="t" x="34" y="145">roster-client/</text><text class="s" x="34" y="162">staff / roster app</text>
+      <rect class="bx" x="20" y="192" width="180" height="56" rx="7"/><rect x="20" y="192" width="180" height="3" rx="1" fill="#64748b"/>
+      <text class="t" x="34" y="217">Swagger UI</text><text class="s" x="34" y="234">/api-docs</text>
+
+      <!-- api frame -->
+      <rect x="260" y="20" width="520" height="430" rx="10" fill="none" stroke="#2d3f58" stroke-dasharray="4,4"/>
+      <text class="h" x="276" y="40">EXPRESS API · server/</text>
+
+      <rect class="bx" x="280" y="56" width="140" height="48" rx="7"/>
+      <text class="t" x="294" y="77">/auth</text><text class="s" x="294" y="93">login · refresh</text>
+      <rect class="bx" x="440" y="56" width="150" height="48" rx="7"/>
+      <text class="t" x="454" y="77">authenticateJWT</text><text class="s" x="454" y="93">Bearer → req.user</text>
+      <rect class="bx" x="610" y="56" width="150" height="48" rx="7"/>
+      <text class="t" x="624" y="77">authorizeApiRequest</text><text class="s" x="624" y="93">permission · org</text>
+      <path class="ln" d="M590,80 L606,80" marker-end="url(#a)"/>
+
+      <rect class="bx" x="280" y="126" width="480" height="128" rx="7"/>
+      <text class="t" x="294" y="148">Controllers  (Zod validation inline)</text>
+      <text class="s" x="294" y="168">staff · contracts · catalogs · leave &amp; requests · attendance</text>
+      <text class="s" x="294" y="184">pools &amp; demand · resources · surgeries · users · orgs · logs</text>
+      <text class="s" x="294" y="208">side effects →  markSchedulingDirty()  markPlanningDirty()</text>
+      <text class="s" x="294" y="224">                provisionStaffUser()   entitlement grant / deduct</text>
+      <text class="s" x="294" y="242">Prisma client (src/models/prisma.ts)</text>
+      <path class="ln" d="M685,104 L685,122" marker-end="url(#a)"/>
+
+      <rect class="bx" x="280" y="276" width="230" height="62" rx="7" stroke="#4ade80"/>
+      <text class="t" x="294" y="298">Rostering process</text><text class="s" x="294" y="314">schedulingPayloadPreparer</text><text class="s" x="294" y="328">one job per pool group</text>
+      <rect class="bx" x="530" y="276" width="230" height="62" rx="7" stroke="#4ade80"/>
+      <text class="t" x="544" y="298">Planning process</text><text class="s" x="544" y="314">planningPayloadPreparer</text><text class="s" x="544" y="328">one job per department</text>
+      <path class="ln" d="M395,254 L395,272" marker-end="url(#a)"/>
+      <path class="ln" d="M645,254 L645,272" marker-end="url(#a)"/>
+
+      <text class="h" x="280" y="364">BACKGROUND JOBS</text>
+      <rect class="bx" x="280" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
+      <text class="t" x="290" y="394">Accrual</text><text class="s" x="290" y="410">cron 00:01 UTC</text><text class="s" x="290" y="424">+ at boot</text>
+      <rect class="bx" x="402" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
+      <text class="t" x="412" y="394">Roster cron</text><text class="s" x="412" y="410">00:10 UTC</text><text class="s" x="412" y="424">schedule_date</text>
+      <rect class="bx" x="524" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
+      <text class="t" x="534" y="394">Sched trigger</text><text class="s" x="534" y="410">every 10 s</text><text class="s" x="534" y="424">dirty + swaps</text>
+      <rect class="bx" x="646" y="374" width="114" height="60" rx="7" stroke="#f87171" stroke-dasharray="3,3"/>
+      <text class="t" x="656" y="394">Plan trigger</text><text class="s" x="656" y="410">every 5 s</text><text class="s" x="656" y="424" fill="#f87171">disabled</text>
+      <path d="M458,374 L420,342" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#ay)"/>
+      <path d="M580,374 L470,342" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#ay)"/>
+
+      <!-- client arrows -->
+      <path class="ln" d="M200,76 L276,80" marker-end="url(#a)"/>
+      <path class="ln" d="M200,148 C230,148 240,190 276,190" marker-end="url(#a)"/>
+      <path class="ln" d="M200,220 C230,220 240,196 276,196" marker-end="url(#a)"/>
+      <text class="lb" x="208" y="64">JSON / HTTPS</text>
+
+      <!-- right side -->
+      <text class="h" x="840" y="34">DATA &amp; SOLVERS</text>
+      <rect class="bx" x="840" y="48" width="240" height="78" rx="7"/><rect x="840" y="48" width="240" height="3" rx="1" fill="#818cf8"/>
+      <text class="t" x="854" y="73">PostgreSQL</text><text class="s" x="854" y="90">tenant = organization_id</text><text class="s" x="854" y="106">Prisma migrations in prisma/</text>
+      <rect class="bx" x="840" y="256" width="240" height="56" rx="7" stroke="#4ade80"/>
+      <text class="t" x="854" y="280">Rostering solver</text><text class="s" x="854" y="297">WEBSOCKET_URL_ROSTER</text>
+      <rect class="bx" x="840" y="330" width="240" height="56" rx="7" stroke="#4ade80"/>
+      <text class="t" x="854" y="354">Planning solver</text><text class="s" x="854" y="371">WEBSOCKET_URL_PLANNING</text>
+
+      <path class="ln" d="M760,190 C800,190 800,90 836,90" marker-end="url(#a)"/>
+      <text class="lb" x="790" y="140">SQL</text>
+      <path d="M510,290 C640,250 760,270 836,280" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ag)"/>
+      <path d="M760,320 C800,330 810,350 836,354" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ag)"/>
+      <text class="lb" x="784" y="248" fill="#4ade80">WS · one job at a time</text>
+      <text class="s" x="840" y="412">completed → Rostering table</text>
+      <text class="s" x="840" y="428">completed → SurgeryPlanResult</text>
+      <text class="s" x="840" y="444">            + Surgery status PLANNED</text>
+    </svg>
+    <div class="legend"><span><i></i>HTTP / in-process call</span><span><i class="ws"></i>WebSocket to an external solver</span><span><i class="jb"></i>background job starts a run</span></div>
+  </div>
+</section>
+
+<!-- ═══ FEATURES ═══ -->
+<section class="sec" id="features">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(52,211,153,.12);color:var(--cat)">▦</div>
+    <div>
+      <div class="sec-label" style="color:var(--cat)">Big picture</div>
+      <div class="sec-title">Feature map</div>
+      <div class="sec-desc">Every feature area, what it does, and where it lives. Green tags mark the most recent additions.</div>
+    </div>
+  </div>
+  <div class="fgrid">
+    <div class="fcard" style="--c:var(--access)">
+      <h3>Auth &amp; access <small>/auth · /api/*</small></h3>
+      <p>JWT login with access + refresh tokens. Every <code>/api</code> route needs a Bearer token.</p>
+      <ul>
+        <li>SUPERADMIN: all organizations. ADMIN: full write in own org.</li>
+        <li>Other users write only with <code>write:&lt;area&gt;</code> / <code>manage:&lt;area&gt;</code>; otherwise view-only.</li>
+        <li>Staff requests are open to every user; the controller checks ownership.</li>
+        <li>Numeric ids in the path are checked against the caller's org.</li>
+      </ul>
+      <div class="tags"><span class="tag">authController</span><span class="tag">middlewares/auth.ts</span></div>
+    </div>
+    <div class="fcard" style="--c:var(--org)">
+      <h3>Organisations &amp; users <small>/api/organizations · /users · /roles</small></h3>
+      <p>The tenant root, its user accounts and system roles. Org stats endpoint for dashboards.</p>
+      <ul>
+        <li>Creating staff with an email auto-provisions a USER login (password = staff id, lower-case).</li>
+        <li><code>POST /api/account/password</code> to change your own password.</li>
+        <li>Activity log of write actions at <code>/api/activity-logs</code>.</li>
+      </ul>
+      <div class="tags"><span class="tag">staffUserProvisioning</span><span class="tag">activityLogger</span></div>
+    </div>
+    <div class="fcard" style="--c:var(--cat)">
+      <h3>Catalogs <small>/api/catalogs/*</small></h3>
+      <p>Per-org lookup tables, all with the same CRUD shape, unique name and ACTIVE/INACTIVE status.</p>
+      <ul>
+        <li>roles (StaffTag), shift, departments, wards, skills, specializations, resource_types, operation_types, phase_resource, surgery_statuses, leave_types, constraint, contract, global_settings.</li>
+        <li>Delete returns 409 while the entry is in use — set it INACTIVE instead.</li>
+      </ul>
+      <div class="tags"><span class="tag new">wards</span><span class="tag">catalogsController</span></div>
+      <a class="more" href="data-model.html#L3">Catalog details ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--con)">
+      <h3>Contracts &amp; rules <small>/api/contracts · /catalogs/pattern</small></h3>
+      <p>STATIC or DYNAMIC contracts with hours, scheduling rules and <code>annualEntitlements</code>; forbidden shift patterns for the solver.</p>
+      <ul>
+        <li>Entitlement keys must match <code>&lt;yearly|monthly&gt;Entitled[Name]&lt;Leaves|PreferredShifts&gt;</code>.</li>
+        <li>Two live implementations (<code>/api/contracts</code> and <code>/api/catalogs/contract</code>).</li>
+      </ul>
+      <div class="tags"><span class="tag">contractsController</span><span class="tag">annualEntitlements.ts</span></div>
+      <a class="more" href="data-model.html#L4">Contract details ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--staff)">
+      <h3>Staff <small>/api/staff</small></h3>
+      <p>The employee record: roles, contract, pool assignments, weekly template and entitlement balance.</p>
+      <ul>
+        <li>Optional department and ward (FKs); <code>null</code> clears either.</li>
+        <li>Contract change settles balances (pro-rata if held &lt; 364 days).</li>
+        <li>Any change marks rostering and planning as needing a re-run.</li>
+      </ul>
+      <div class="tags"><span class="tag new">ward_id</span><span class="tag">staffController</span></div>
+      <a class="more" href="data-model.html#L6">Staff details ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--phys)">
+      <h3>Leave &amp; entitlements <small>/catalogs/leave_types</small></h3>
+      <p>Leave types carry a stable <code>entitlement_key</code>; staff hold a balance per key in <code>availableEntitlements</code>.</p>
+      <ul>
+        <li>First grant pro-rated by months left in the cycle.</li>
+        <li>Daily top-ups (monthly / yearly) recorded in an idempotent ledger.</li>
+        <li>Approved leave deducts; too little balance → 409.</li>
+      </ul>
+      <div class="tags"><span class="tag">entitlementPeriods</span><span class="tag">entitlementAccrual</span></div>
+      <a class="more" href="entitlements-and-leave.html">Rules + balance simulator ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--phys)">
+      <h3>Staff requests &amp; swaps <small>/api/staff-requests</small></h3>
+      <p>Leave requests, preferred-shift requests and shift swaps with a colleague, routed to the staff member's supervisor.</p>
+      <ul>
+        <li>Leave/shift: supervisor approves or rejects in one step.</li>
+        <li>Swap: supervisor → hospital admin; final approval re-runs rostering for the affected pools.</li>
+        <li><code>GET /team</code> lists the supervisor's team. Ids are UUIDs.</li>
+      </ul>
+      <div class="tags"><span class="tag new">UUID ids</span><span class="tag">staffRequestWorkflow</span></div>
+      <a class="more" href="#workflows">See the workflows ↓</a>
+    </div>
+    <div class="fcard" style="--c:var(--out)">
+      <h3>Attendance <small>/api/attendance</small></h3>
+      <p>Present / absent per staff member, shift and date, with who recorded and last changed it.</p>
+      <ul>
+        <li>One entry per (staff, date, shift); duplicate → 409.</li>
+        <li>Filters by staff, shift, status, date or date range.</li>
+        <li>Shift can't be deleted while attendance uses it.</li>
+      </ul>
+      <div class="tags"><span class="tag new">new</span><span class="tag">attendanceController</span></div>
+      <a class="more" href="data-model.html#L6c">Fields ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--hr)">
+      <h3>HR pools &amp; demand <small>/api/pools</small></h3>
+      <p>Staffing pools (e.g. "Trauma Surgical Team") with a per-shift weekly demand matrix that becomes the solver's <code>shift_requirements</code>.</p>
+      <ul>
+        <li>Optional department and ward, like staff; <code>null</code> clears the ward.</li>
+        <li>Shortage endpoint exists but is a stub (fixed sample data).</li>
+        <li>Physical resources inside a pool, with date reservations.</li>
+      </ul>
+      <div class="tags"><span class="tag">poolsController</span></div>
+      <a class="more" href="data-model.html#L7">Pool details ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--renew)">
+      <h3>Physical resources <small>/api/resources · /non-renewable-resources</small></h3>
+      <p>Reusable assets (beds, equipment) tracked per unit with reservations and pool health; consumable stock with minimum levels.</p>
+      <ul>
+        <li>Units auto-created up to the pool's capacity.</li>
+        <li>Separate from HR pools despite the similar name.</li>
+      </ul>
+      <div class="tags"><span class="tag">renewableResourcesController</span></div>
+      <a class="more" href="data-model.html#L8">Resource details ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--surg)">
+      <h3>Surgeries &amp; planning <small>/api/surgeries · /planning · /surgery-plans</small></h3>
+      <p>Procedure bookings with time windows and staged role requirements; sent per department to the planning solver.</p>
+      <ul>
+        <li>Stage roles validated against the roles catalog.</li>
+        <li>Results stored per surgery in <code>SurgeryPlanResult</code>; status moves to PLANNED.</li>
+        <li>Progress at <code>GET /api/planning-state</code>.</li>
+      </ul>
+      <div class="tags"><span class="tag">planningProcessManager</span></div>
+      <a class="more" href="payload-reference.html#plan-triggers">Planning payload ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--out)">
+      <h3>Rostering <small>/api/rostering · /rosterings</small></h3>
+      <p>Builds next month's staff roster: pools that share staff are grouped and solved together.</p>
+      <ul>
+        <li>Results merged into one row per org + month (employee / pool / date views).</li>
+        <li>Read with <code>GET /api/rosterings?view=…</code>; progress at <code>/api/process-state</code>.</li>
+        <li>One run at a time for the whole server.</li>
+      </ul>
+      <div class="tags"><span class="tag">schedulingProcessManager</span><span class="tag">rosteringMerge</span></div>
+      <a class="more" href="payload-reference.html#sched-triggers">Rostering payload ↗</a>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ PIPELINE ═══ -->
+<section class="sec" id="pipeline">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(167,139,250,.12);color:var(--access)">→</div>
+    <div>
+      <div class="sec-label" style="color:var(--access)">How it works</div>
+      <div class="sec-title">Request pipeline</div>
+      <div class="sec-desc">What happens to every <code>/api</code> call, in order, and where it can be stopped.</div>
+    </div>
+  </div>
+  <div class="pipe">
+    <div class="step"><div class="n">1</div><h4>Authenticate</h4><p>Bearer token verified; the user is reloaded so a deactivated account is refused immediately.</p><span class="err">401 no token / inactive · 403 bad token</span></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">2</div><h4>Authorize</h4><p>Reads always pass. Writes need ADMIN, <code>*</code>, <code>write:*</code>, <code>write:&lt;area&gt;</code> or <code>manage:&lt;area&gt;</code>. Staff requests are exempt.</p><span class="err">403 view-only access</span></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">3</div><h4>Org check</h4><p>Numeric ids in the path are looked up and must belong to the caller's org. SUPERADMIN skips this.</p><span class="err">403 organization access denied</span></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">4</div><h4>Validate</h4><p>Each controller's Zod schema checks the body; UUID ids are checked by format.</p><span class="err">400 validation · 404 not found</span></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">5</div><h4>Write</h4><p>Prisma, in a transaction with a row lock where balances change.</p><span class="err">409 duplicate · in use · balance</span></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">6</div><h4>Side effects</h4><p>Mark rostering / planning dirty, provision a login, record an entitlement grant or deduction.</p></div>
+  </div>
+</section>
+
+<!-- ═══ WORKFLOWS ═══ -->
+<section class="sec" id="workflows">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(244,114,182,.12);color:var(--phys)">⇢</div>
+    <div>
+      <div class="sec-label" style="color:var(--phys)">How it works</div>
+      <div class="sec-title">Workflows</div>
+      <div class="sec-desc">The main end-to-end flows. Pick one.</div>
+    </div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-wf="wf-leave">Leave / shift request</button>
+    <button class="tab" role="tab" aria-selected="false" data-wf="wf-swap">Shift swap</button>
+    <button class="tab" role="tab" aria-selected="false" data-wf="wf-roster">Monthly roster</button>
+    <button class="tab" role="tab" aria-selected="false" data-wf="wf-plan">Surgery planning</button>
+    <button class="tab" role="tab" aria-selected="false" data-wf="wf-onboard">Onboarding staff</button>
+  </div>
+  <div class="panel">
+    <div class="wf on" id="wf-leave"></div>
+    <div class="wf" id="wf-swap"></div>
+    <div class="wf" id="wf-roster"></div>
+    <div class="wf" id="wf-plan"></div>
+    <div class="wf" id="wf-onboard"></div>
+  </div>
+</section>
+
+<!-- ═══ JOBS ═══ -->
+<section class="sec" id="jobs">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(251,191,36,.12);color:var(--dept)">◷</div>
+    <div>
+      <div class="sec-label" style="color:var(--dept)">How it works</div>
+      <div class="sec-title">Background jobs</div>
+      <div class="sec-desc">Started from <code>server.ts</code> when the server boots. Times are UTC. All state for the triggers is in memory and resets on restart.</div>
+    </div>
+  </div>
+  <div class="jobs">
+    <div class="job" style="--c:var(--dept)">
+      <div class="when">00:01 daily · and at boot</div>
+      <h4>Entitlement top-ups</h4>
+      <p>Adds the current contract's value to each staff balance on the key's top-up date (monthly day or yearly date). Only keys in both the contract and the balance; one ledger row per period, so re-runs add nothing.</p>
+      <span class="src">services/entitlementAccrual.ts</span>
+    </div>
+    <div class="job" style="--c:var(--dept)">
+      <div class="when">00:10 daily</div>
+      <h4>Scheduled monthly roster</h4>
+      <p>Starts rostering for every org whose <code>GlobalSettings.schedule_date</code> is today (31 fires on the last day of short months). Always builds next month.</p>
+      <span class="src">services/rosteringScheduler.ts</span>
+    </div>
+    <div class="job" style="--c:var(--dept)">
+      <div class="when">every 10 s</div>
+      <h4>Rostering auto-trigger</h4>
+      <p>If an org has unsaved changes (staff, contract, pool, approved request) or a finally-approved swap, and no run is going, it starts one. Changes are only cleared after a successful run.</p>
+      <span class="src">services/schedulingAutoTrigger.ts</span>
+    </div>
+    <div class="job off" style="--c:var(--surg)">
+      <div class="when">every 5 s <span class="badge-off">DISABLED</span></div>
+      <h4>Planning auto-trigger</h4>
+      <p>Would start surgery planning when surgeries, pools, staff, resources, settings or approved requests change. Commented out in <code>server.ts</code> ("dry-run planning checks"); changes are still counted, and <code>POST /api/planning</code> works.</p>
+      <span class="src">services/planningAutoTrigger.ts</span>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ TRIGGERS ═══ -->
+<section class="sec" id="triggers">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(74,222,128,.12);color:var(--out)">⟳</div>
+    <div>
+      <div class="sec-label" style="color:var(--out)">How it works</div>
+      <div class="sec-title">What triggers re-solving</div>
+      <div class="sec-desc">Which successful writes mark an organization as needing a new roster or a new surgery plan.</div>
+    </div>
+  </div>
+  <div class="panel" style="padding:6px 4px">
+  <table class="rtable">
+    <thead><tr><th>Change</th><th>Rostering</th><th>Planning</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td>Staff create / update / delete</td><td class="yes">✓</td><td class="yes">✓</td><td>Includes contract and ward/department changes</td></tr>
+      <tr><td>Contract create / update / delete (<code>/api/contracts</code>)</td><td class="yes">✓</td><td class="no">—</td><td><code>/api/catalogs/contract</code> doesn't mark</td></tr>
+      <tr><td>HR pool create / update / demand</td><td class="yes">✓</td><td class="yes">✓</td><td></td></tr>
+      <tr><td>Staff request approved (leave / shift)</td><td class="yes">✓</td><td class="yes">✓</td><td>Rejections don't mark</td></tr>
+      <tr><td>Swap finally approved by admin</td><td class="yes">✓ queued</td><td class="yes">✓</td><td>Rostering re-runs only the swap's pools and dates</td></tr>
+      <tr><td>Surgery create / update / delete</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
+      <tr><td>Renewable resource changes</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
+      <tr><td>Global settings upsert</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
+      <tr><td>Attendance, wards, leave types, other catalogs</td><td class="no">—</td><td class="no">—</td><td>Not sent to any solver</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ═══ ENDPOINTS ═══ -->
+<section class="sec" id="endpoints">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(96,165,250,.12);color:var(--staff)">≡</div>
+    <div>
+      <div class="sec-label" style="color:var(--staff)">Reference</div>
+      <div class="sec-title">Endpoint catalogue</div>
+      <div class="sec-desc">Every route in <code>src/routes</code>. Full schemas and examples are in Swagger at <code>/api-docs</code>.</div>
+    </div>
+  </div>
+  <div class="ep-tools">
+    <input id="ep-q" type="search" placeholder="Filter by path, method or description — e.g. ward, DELETE, swap" aria-label="Filter endpoints"/>
+    <span class="ep-count" id="ep-count"></span>
+  </div>
+  <div id="ep-list"></div>
+</section>
+
+<!-- ═══ GAPS ═══ -->
+<section class="sec" id="gaps">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(248,113,113,.12);color:var(--surg)">!</div>
+    <div>
+      <div class="sec-label" style="color:var(--surg)">Reference</div>
+      <div class="sec-title">Known gaps</div>
+      <div class="sec-desc">Behaviour worth knowing before you build on it.</div>
+    </div>
+  </div>
+  <div class="gaps">
+    <div class="gap"><strong>One run at a time.</strong> A single in-process lock covers rostering for the whole server, and another covers planning. Progress is in memory and lost on restart.</div>
+    <div class="gap"><strong>Solver replies are trusted.</strong> The rostering manager parses WebSocket messages with <code>eval()</code>.</div>
+    <div class="gap"><strong>Soft references.</strong> <code>Staff.contract_id</code>, <code>pool_assignments</code> and role names aren't foreign keys; stale references are possible.</div>
+    <div class="gap"><strong>Tenant isolation is manual.</strong> Controllers must filter by <code>organization_id</code> themselves; the path org check only covers numeric ids of some areas.</div>
+    <div class="gap"><strong>Planning auto-trigger is off.</strong> Planning only runs on <code>POST /api/planning</code> until it is re-enabled in <code>server.ts</code>.</div>
+    <div class="gap"><strong>Attendance isn't reconciled.</strong> It isn't compared with the roster or approved leave.</div>
+    <div class="gap"><strong>Decided requests are final.</strong> Approved leave can't be withdrawn, so balances are never refunded.</div>
+    <div class="gap"><strong>Pool shortages is a stub.</strong> <code>GET /api/pools/{id}/shortages</code> returns two fixed sample rows, not real shortfalls.</div>
+    <div class="gap"><strong>Two contract APIs.</strong> <code>/api/contracts</code> and <code>/api/catalogs/contract</code> are both live and must be kept in sync.</div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<script>
+// ── workflows ──
+const WF = {
+  'wf-leave': {
+    steps: [
+      ['Staff member', 'POST /api/staff-requests', 'LEAVE with leave_type_key, or SHIFT with a preferred shift. Status PENDING; routed to the supervisor from the staff profile.', 'var(--staff)'],
+      ['Supervisor', 'PUT /api/staff-requests/{id}', 'Body {status}. APPROVED or REJECTED; either is final.', 'var(--access)'],
+      ['Server', 'Deduct balance', 'Inclusive day count, under a row lock. LEAVE → its key, SHIFT → yearlyEntitledPreferredShifts. Not enough → 409, nothing changes.', 'var(--phys)'],
+      ['Server', 'Mark dirty', 'Rostering and planning are re-run for the org on the next trigger tick.', 'var(--out)'],
+    ],
+    note: '<strong>Recorded:</strong> the outcome is in <code>metadata.entitlement_deduction</code>. A leave type whose key isn\'t in the staff balance is approved without a deduction. Details: <a href="entitlements-and-leave.html">Entitlements &amp; Leave</a>.'
+  },
+  'wf-swap': {
+    steps: [
+      ['Staff member', 'POST /api/staff-requests', 'SHIFT with swap {colleague, preferred_shift}. Needs a colleague with a login, a supervisor and an admin.', 'var(--staff)'],
+      ['Supervisor', 'PUT … stage SUPERVISOR', 'Approve forwards to the hospital admin (still PENDING); reject ends it.', 'var(--access)'],
+      ['Hospital admin', 'PUT … stage ADMIN', 'Final approve or reject. Participants must be in a pool.', 'var(--con)'],
+      ['Server', 'Queue swap rostering', 'Re-solves only the participants\' pools for the swap dates; the queue entry is kept until a run succeeds.', 'var(--out)'],
+    ],
+    note: '<strong>Visibility:</strong> the requester, the colleague, the supervisors and the admins listed in the request metadata can see it. Swaps never deduct entitlements.'
+  },
+  'wf-roster': {
+    steps: [
+      ['Trigger', 'cron · auto-trigger · POST /api/rostering', 'schedule_date reached, data changed, a swap approved, or a manual call.', 'var(--dept)'],
+      ['Prepare', 'Group pools', 'Pools that share staff are grouped (union-find); groups with fewer than 2 dynamic-contract staff are skipped.', 'var(--hr)'],
+      ['Solve', 'WebSocket, one group at a time', 'Payload: employee profiles, contracts, shift requirements, pool-role map, previous schedule.', 'var(--out)'],
+      ['Store', 'Rostering row', 'Merged per org + month into employee / pool / date views. Read via GET /api/rosterings.', 'var(--org)'],
+    ],
+    note: '<strong>Watch:</strong> <code>GET /api/process-state</code>. Payload fields: <a href="payload-reference.html#sched-payload">Payload Reference</a>.'
+  },
+  'wf-plan': {
+    steps: [
+      ['Trigger', 'POST /api/planning', 'Manual for now; the auto-trigger is disabled.', 'var(--dept)'],
+      ['Prepare', 'One payload per department', 'Pools with their solved roster slice, individual static staff, and that department\'s surgeries.', 'var(--hr)'],
+      ['Solve', 'WebSocket, one department at a time', 'Horizon and resolution from global settings; shift definitions from the Shift catalog.', 'var(--out)'],
+      ['Store', 'SurgeryPlanResult', 'One row per surgery; scheduled surgeries move to PLANNED. Read via GET /api/surgery-plans.', 'var(--surg)'],
+    ],
+    note: '<strong>Watch:</strong> <code>GET /api/planning-state</code>. Payload fields: <a href="payload-reference.html#plan-payload">Payload Reference</a>.'
+  },
+  'wf-onboard': {
+    steps: [
+      ['Admin', 'POST /api/staff', 'Roles, contract, optional department and ward, pools, weekly template.', 'var(--staff)'],
+      ['Server', 'Grant entitlements', 'Contract\'s annualEntitlements copied in; yearly keys pro-rated by months left. Recorded as a GRANT.', 'var(--phys)'],
+      ['Server', 'Provision login', 'If the staff member has an email and no account yet, a USER login is created (password = staff id, lower-case).', 'var(--access)'],
+      ['Server', 'Mark dirty', 'Next rostering tick includes the new staff member.', 'var(--out)'],
+    ],
+    note: '<strong>Then:</strong> the staff member can log in, submit requests and appear in attendance. Changing their contract later settles balances — see <a href="entitlements-and-leave.html">Entitlements &amp; Leave</a>.'
+  },
+};
+function esc(s){return s.replace(/&(?![a-z#0-9]+;)/g,'&amp;').replace(/</g,'&lt;')}
+for (const [id, wf] of Object.entries(WF)) {
+  const el = document.getElementById(id);
+  const parts = wf.steps.map(([who, what, desc, col], i) =>
+    `<div class="step" style="border-top:3px solid ${col}"><div class="n">${i+1} · ${esc(who)}</div><h4>${esc(what)}</h4><p>${esc(desc)}</p></div>`);
+  el.innerHTML = `<div class="pipe">${parts.join('<div class="arrow">›</div>')}</div><p class="wf-note">${wf.note}</p>`;
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.setAttribute('aria-selected', String(x === t)));
+  document.querySelectorAll('.wf').forEach(w => w.classList.toggle('on', w.id === t.dataset.wf));
+}));
+
+// ── endpoints ──
+const CRUD = (base, noun, extra = {}) => [
+  ['POST', base, `Create a ${noun}`],
+  ['GET', base, `List ${noun}s` + (extra.list ? ` — ${extra.list}` : '')],
+  ...(extra.byId === false ? [] : [['GET', `${base}/{id}`, `Get one ${noun}`]]),
+  [extra.patch ? 'PATCH' : 'PUT', `${base}/{id}`, `Update a ${noun}`],
+  ['DELETE', `${base}/{id}`, `Delete a ${noun}` + (extra.del ? ` — ${extra.del}` : '')],
+];
+const cat = (path, noun, del) => CRUD(`/api/catalogs/${path}`, noun, { byId: false, del });
+const EP = [
+  ['Auth', [
+    ['POST', '/auth/login', 'Email + password → access and refresh tokens'],
+    ['POST', '/auth/refresh', 'New access token from a refresh token'],
+    ['POST', '/api/account/password', 'Change your own password'],
+  ]],
+  ['Organisations, users & roles', [
+    ...CRUD('/api/organizations', 'organization'),
+    ['GET', '/api/organizations/{id}/stats', 'Counts for an organization dashboard'],
+    ...CRUD('/api/users', 'user'),
+    ...CRUD('/api/roles', 'system role', { byId: false }),
+    ['GET', '/api/activity-logs', 'List write actions'],
+    ['GET', '/api/activity-logs/{id}', 'Get one log entry'],
+    ['DELETE', '/api/activity-logs/{id}', 'Delete a log entry'],
+  ]],
+  ['Catalogs', [
+    ...cat('roles', 'role (StaffTag)', '409 while staff or surgeries use it'),
+    ...cat('shift', 'shift', '409 while templates, demand or attendance use it'),
+    ...cat('departments', 'department', '409 while staff, pools or surgeries use it'),
+    ...cat('wards', 'ward', '409 while staff or pools use it'),
+    ...cat('skills', 'skill'),
+    ...cat('specializations', 'specialization'),
+    ...cat('resource_types', 'resource type'),
+    ...cat('operation_types', 'operation type'),
+    ...cat('phase_resource', 'phase resource'),
+    ...cat('surgery_statuses', 'surgery status'),
+    ...cat('leave_types', 'leave type', 'key frozen once requests use it'),
+    ...cat('constraint', 'constraint'),
+    ...cat('contract', 'contract (simple)'),
+    ['POST', '/api/catalogs/pattern', 'Create a forbidden pattern'],
+    ['GET', '/api/catalogs/pattern', 'List forbidden patterns'],
+    ['PUT', '/api/catalogs/pattern/{id}', 'Update a forbidden pattern'],
+    ['DELETE', '/api/catalogs/pattern/{id}', 'Delete a forbidden pattern'],
+    ['POST', '/api/catalogs/global_settings', 'Create or update org settings (schedule date, planning horizon, hours)'],
+    ['GET', '/api/catalogs/global_settings/{orgId}', 'Get org settings'],
+    ['DELETE', '/api/catalogs/global_settings/{orgId}', 'Delete org settings'],
+  ]],
+  ['Contracts', CRUD('/api/contracts', 'contract', { list: 'annualEntitlements validated on write' })],
+  ['Staff', CRUD('/api/staff', 'staff member', { list: 'filter by org' })],
+  ['Staff requests', [
+    ['POST', '/api/staff-requests', 'Submit leave, preferred shift or a swap'],
+    ['GET', '/api/staff-requests', 'Requests you own, review or can see'],
+    ['GET', '/api/staff-requests/team', "The supervisor's team"],
+    ['GET', '/api/staff-requests/{id}', 'Get one request (UUID)'],
+    ['PUT', '/api/staff-requests/{id}', 'Approve or reject; approval deducts entitlements'],
+    ['DELETE', '/api/staff-requests/{id}', 'Delete a request'],
+  ]],
+  ['Attendance', CRUD('/api/attendance', 'attendance entry', { list: 'filters staffId, shiftId, status, date, from, to' })],
+  ['HR pools', [
+    ['POST', '/api/pools', 'Create a staffing pool'],
+    ['GET', '/api/pools', 'List pools'],
+    ['GET', '/api/pools/{pool_id}', 'Get one pool'],
+    ['PUT', '/api/pools/{pool_id}', 'Update a pool'],
+    ['GET', '/api/pools/{pool_id}/demand', 'Weekly per-shift demand matrix'],
+    ['PUT', '/api/pools/{pool_id}/demand', 'Replace the demand matrix'],
+    ['GET', '/api/pools/{pool_id}/shortages', 'Shortage report — stub: returns fixed sample rows'],
+    ['POST', '/api/pools/{pool_id}/resources', 'Add a physical resource to the pool'],
+    ['GET', '/api/pools/{pool_id}/resources', 'List pool resources'],
+    ['GET', '/api/pools/{pool_id}/resources/{resource_id}', 'Get one pool resource'],
+    ['PUT', '/api/pools/{pool_id}/resources/{resource_id}', 'Update a pool resource'],
+    ['DELETE', '/api/pools/{pool_id}/resources/{resource_id}', 'Remove a pool resource'],
+    ['POST', '/api/pools/{pool_id}/resources/{resource_id}/reservations', 'Reserve a pool resource'],
+    ['GET', '/api/pools/{pool_id}/resources/{resource_id}/reservations', 'List its reservations'],
+    ['GET', '/api/pools/{pool_id}/resources/{resource_id}/reservations/{reservation_id}', 'Get one reservation'],
+    ['PUT', '/api/pools/{pool_id}/resources/{resource_id}/reservations/{reservation_id}', 'Update a reservation'],
+    ['DELETE', '/api/pools/{pool_id}/resources/{resource_id}/reservations/{reservation_id}', 'Cancel a reservation'],
+  ]],
+  ['Renewable resources', [
+    ['POST', '/api/resources/pools', 'Create an asset pool (units auto-created)'],
+    ['GET', '/api/resources/pools', 'List asset pools'],
+    ['GET', '/api/resources/pools/{pool_id}', 'Get one asset pool'],
+    ['PUT', '/api/resources/pools/{pool_id}/capacity', 'Change capacity'],
+    ['PUT', '/api/resources/pools/{pool_id}/weekly_template', 'Set weekly availability'],
+    ['GET', '/api/resources/pools/{pool_id}/reservations', 'List pool reservations'],
+    ['POST', '/api/resources/pools/{pool_id}/reservations', 'Reserve from the pool'],
+    ['DELETE', '/api/resources/pools/{pool_id}/reservations/{reservation_id}', 'Cancel a pool reservation'],
+    ['GET', '/api/resources/pools/{pool_id}/health', 'Utilisation and unit status summary'],
+    ['POST', '/api/resources/pools/{pool_id}/units', 'Add a unit'],
+    ['PATCH', '/api/resources/units/{unit_id}', 'Update a unit (status, assignment)'],
+    ['POST', '/api/resources/units/{unit_id}/reservations', 'Reserve a unit'],
+    ['GET', '/api/resources/units/{unit_id}/reservations', 'List unit reservations'],
+    ['GET', '/api/resources/units/{unit_id}/reservations/{reservation_id}', 'Get one unit reservation'],
+    ['PUT', '/api/resources/units/{unit_id}/reservations/{reservation_id}', 'Update a unit reservation'],
+    ['DELETE', '/api/resources/units/{unit_id}/reservations/{reservation_id}', 'Cancel a unit reservation'],
+  ]],
+  ['Non-renewable resources', CRUD('/api/non-renewable-resources', 'consumable', { patch: true })],
+  ['Surgeries & planning', [
+    ...CRUD('/api/surgeries', 'surgery'),
+    ['POST', '/api/planning', 'Start surgery planning'],
+    ['GET', '/api/planning-state', 'Planning progress'],
+    ['GET', '/api/surgery-plans', 'Plan results for the org'],
+    ['GET', '/api/surgery-plans/{surgery_id}', 'Plan result for one surgery'],
+  ]],
+  ['Rostering', [
+    ['POST', '/api/rostering', 'Start a rostering run'],
+    ['GET', '/api/process-state', 'Rostering progress'],
+    ['GET', '/api/rosterings', 'Roster results — view=latest|all|employee|pool|date, year, month, employeeId, poolId, date'],
+  ]],
+];
+const list = document.getElementById('ep-list');
+const total = EP.reduce((n, [, rows]) => n + rows.length, 0);
+list.innerHTML = EP.map(([g, rows]) => `<details class="ep-group" open><summary>${g}<span class="cnt">${rows.length}</span></summary>${
+  rows.map(([m, p, d]) => `<div class="ep-row" data-s="${(m+' '+p+' '+d+' '+g).toLowerCase().replace(/"/g,'')}"><span class="m ${m}">${m}</span><span class="p">${esc(p)}</span><span class="d">${esc(d)}</span></div>`).join('')
+}</details>`).join('');
+const count = document.getElementById('ep-count');
+function filter(){
+  const q = document.getElementById('ep-q').value.trim().toLowerCase();
+  let shown = 0;
+  list.querySelectorAll('.ep-group').forEach(g => {
+    let n = 0;
+    g.querySelectorAll('.ep-row').forEach(r => { const ok = !q || q.split(/\s+/).every(w => r.dataset.s.includes(w)); r.style.display = ok ? '' : 'none'; if (ok) n++; });
+    g.style.display = n ? '' : 'none'; if (q && n) g.open = true; shown += n;
+  });
+  count.textContent = q ? `${shown} of ${total} endpoints` : `${total} endpoints`;
+}
+document.getElementById('ep-q').addEventListener('input', filter);
+filter();
+
+// ── sidebar highlight ──
+const links = document.querySelectorAll('.sb-link');
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  links.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + e.target.id));
+}), { rootMargin: '-60px 0px -65% 0px' });
+document.querySelectorAll('.sec[id]').forEach(s => io.observe(s));
+</script>
+</body>
+</html>

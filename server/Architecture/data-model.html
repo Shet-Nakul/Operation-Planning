@@ -133,6 +133,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
   <div class="sb-grp">Output</div>
   <a class="sb-link" href="#L11"><span class="sb-dot" style="background:var(--out)"></span>L11 Rostering</a>
   <div class="sb-grp">Guides</div>
+  <a class="sb-link" href="index.html"><span class="sb-dot" style="background:var(--muted)"></span>System Overview ↗</a>
   <a class="sb-link" href="entitlements-and-leave.html"><span class="sb-dot" style="background:var(--muted)"></span>Entitlements &amp; Leave ↗</a>
   <a class="sb-link" href="payload-reference.html"><span class="sb-dot" style="background:var(--muted)"></span>Payload Reference ↗</a>
 </nav>
@@ -201,6 +202,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td><strong>Department</strong></td><td>Staff</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Staff.department_id → Department.id. Optional; <code>null</code> clears it</td></tr>
       <tr><td><strong>Organisation</strong></td><td>Ward</td><td><span class="pill p1n">1 : N</span></td><td>FK</td><td>✓</td><td>Unique on (org_id, name). Not linked to Department</td></tr>
       <tr><td><strong>Ward</strong></td><td>Staff</td><td><span class="pill p1n">1 : N</span></td><td>FK, ON DELETE SET NULL</td><td>✓</td><td>Staff.ward_id → Ward.id. Optional; API blocks delete (409) while staff use it</td></tr>
+      <tr><td><strong>Ward</strong></td><td>ResourcePool (HR)</td><td><span class="pill p1n">1 : N</span></td><td>FK, ON DELETE SET NULL</td><td>✓</td><td>Pool.ward_id → Ward.id. Optional; also blocks ward delete (409)</td></tr>
       <tr><td><strong>Staff</strong></td><td>Attendance</td><td><span class="pill p1n">1 : N</span></td><td>FK cascade</td><td>✓</td><td>Deleting a staff member deletes their attendance</td></tr>
       <tr><td><strong>Shift</strong></td><td>Attendance</td><td><span class="pill p1n">1 : N</span></td><td>FK restrict</td><td>✓</td><td>Shift delete blocked (409) while attendance references it</td></tr>
       <tr><td>User</td><td>Attendance</td><td><span class="pill p1n">1 : N</span></td><td>FK, ON DELETE SET NULL</td><td>✓</td><td><code>created_by</code> / <code>updated_by</code>, always the logged-in user</td></tr>
@@ -466,12 +468,13 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
           <div class="fr"><span class="fn">description</span><span class="fv">Optional free text.</span></div>
           <div class="fr"><span class="fn">status</span><span class="fv">ACTIVE / INACTIVE.</span></div>
         </div>
-        <div class="fb feat">CRUD at <code>/api/catalogs/wards</code>, same shape as departments. Deliberately <strong>not</strong> attached to a Department. Setting <code>ward_id</code> on Staff stores the name in <code>Staff.ward</code> via <code>resolveWardName()</code>; renaming a ward updates that name on its staff in the same transaction.</div>
-        <div class="fb warn"><strong>Delete:</strong> 409 while any staff member has the ward; set <code>status: "INACTIVE"</code> instead. The DB FK is ON DELETE SET NULL as a fallback.</div>
-        <div class="fb lim"><strong>Limitation:</strong> not used by any solver payload, and only Staff references it today.</div>
+        <div class="fb feat">CRUD at <code>/api/catalogs/wards</code>, same shape as departments. Deliberately <strong>not</strong> attached to a Department. Setting <code>ward_id</code> on Staff or an HR pool stores the name in its <code>ward</code> column via <code>resolveWardName()</code>; renaming a ward updates that name on its staff and pools in the same transaction.</div>
+        <div class="fb warn"><strong>Delete:</strong> 409 while any staff member or HR pool has the ward; set <code>status: "INACTIVE"</code> instead. The DB FK is ON DELETE SET NULL as a fallback.</div>
+        <div class="fb lim"><strong>Limitation:</strong> not used by any solver payload. Only Staff and HR pools reference it.</div>
         <div class="rels">
           <span class="rel" style="border-color:var(--org);color:var(--org)">Org → Ward <span class="rel-card">1:N</span></span>
           <span class="rel" style="border-color:var(--staff);color:var(--staff)">→ Staff <span class="rel-card">1:N (optional)</span></span>
+          <span class="rel" style="border-color:var(--hr);color:var(--hr)">→ HR Pool <span class="rel-card">1:N (optional)</span></span>
         </div>
       </div>
     </div>
@@ -638,7 +641,8 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
         <div class="fl">
           <div class="fr"><span class="fn">pool_type</span><span class="fv"><code>"human_resource_pool"</code> — always present in every API response. Use this to distinguish from <code>renewable_resource_pool</code> returned by <code>/api/resources/pools</code>.</span></div>
           <div class="fr"><span class="fn">pool_id</span><span class="fv">Human-readable unique ID, e.g. <code>TRA-SUR-0001</code>. Referenced in Staff.pool_assignments.</span></div>
-          <div class="fr"><span class="fn">department_id</span><span class="fv">FK → Department.</span></div>
+          <div class="fr"><span class="fn">department_id</span><span class="fv">FK → Department. String <code>department</code> auto-derived.</span></div>
+          <div class="fr"><span class="fn">ward_id</span><span class="fv">Optional FK → Ward (same org, else 400). String <code>ward</code> auto-derived. <code>null</code> on update clears both. Not sent to solvers.</span></div>
           <div class="fr"><span class="fn">primary_role</span><span class="fv">The clinical role this pool primarily covers. Used as the pool's role label in planning payload.</span></div>
           <div class="fr"><span class="fn">static_pct / dynamic_pct</span><span class="fv">Target staff ratio — metadata only, not enforced.</span></div>
         </div>
@@ -648,6 +652,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
         <div class="fb lim"><strong>Limitations:</strong> No <code>DELETE /api/pools/:pool_id</code> endpoint — unused pools accumulate forever. No status field (no soft-delete). Staff → pool link is JSON — orphan refs if a pool is deleted in DB. <code>PoolDemandConfig</code> has no cascade-on-delete (Restrict default), so deleting a pool in DB fails if demand configs exist.</div>
         <div class="rels">
           <span class="rel" style="border-color:var(--dept);color:var(--dept)">Dept → Pool <span class="rel-card">1:N</span></span>
+          <span class="rel" style="border-color:var(--dept);color:var(--dept)">Ward → Pool <span class="rel-card">1:N (optional)</span></span>
           <span class="rel" style="border-color:var(--staff);color:var(--staff)">Staff ↔ Pool <span class="rel-card">N:N (JSON)</span></span>
           <span class="rel" style="border-color:var(--hr);color:var(--hr)">Pool → DemandConfig <span class="rel-card">1:N</span></span>
           <span class="rel" style="border-color:var(--hr);color:var(--hr)">Pool → PoolResource <span class="rel-card">1:N (cascade)</span></span>

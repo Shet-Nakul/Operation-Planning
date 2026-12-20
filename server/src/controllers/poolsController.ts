@@ -4,6 +4,7 @@ import { z } from 'zod';
 import logger from '../config/logger';
 import { generatePoolId } from '../utils/generatePoolId';
 import { resolveDepartmentName } from '../utils/resolveDepartmentName';
+import { resolveWardName, checkWardInOrganization } from '../utils/resolveWardName';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
 import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
 import { getOrgFilter } from '../utils/getOrgFilter';
@@ -25,6 +26,7 @@ const resourcePoolSchema = z.object({
   organization_id: z.number(),
   pool_name: z.string().regex(poolNameRegex, 'Pool name must start and end with a letter, can include spaces, apostrophes, periods, and dashes, and be between 2-100 characters long.'),
   department_id: z.number().optional(),
+  ward_id: z.number().int().positive().nullable().optional(), // optional; null clears it on update
   location: z.string().optional(),
   primary_role: z.string().optional(),
   static_pct: z.number().optional(),
@@ -52,6 +54,8 @@ function calculateWeeklyHours(matrix: any[]) {
 export async function createPool(req: Request, res: Response) {
   try {
     const validatedData = resourcePoolSchema.parse(req.body);
+    const wardError = await checkWardInOrganization(validatedData.ward_id, validatedData.organization_id);
+    if (wardError) return res.status(400).json({ error: wardError });
     // Get all existing pools for this organization
     const existingPools = await prisma.resourcePool.findMany({
       where: { organization_id: validatedData.organization_id }
@@ -75,6 +79,8 @@ export async function createPool(req: Request, res: Response) {
         pool_name: validatedData.pool_name,
         department_id: validatedData.department_id,
         department: await resolveDepartmentName(validatedData.department_id),
+        ward_id: validatedData.ward_id ?? null,
+        ward: await resolveWardName(validatedData.ward_id),
         location: validatedData.location,
         primary_role: validatedData.primary_role,
         static_pct: validatedData.static_pct || 50,
@@ -129,6 +135,8 @@ export async function getPools(req: Request, res: Response) {
         pool_id: p.pool_id,
         pool_name: p.pool_name,
         department_id: p.department_id,
+        ward_id: p.ward_id,
+        ward: p.ward,
         location: p.location,
         primary_role: p.primary_role,
         total_members: totalMembers,
@@ -224,6 +232,12 @@ export async function updatePool(req: Request, res: Response) {
     if (validatedData.department_id !== undefined) {
       updateData.department_id = validatedData.department_id;
       updateData.department = await resolveDepartmentName(validatedData.department_id);
+    }
+    if (validatedData.ward_id !== undefined) {
+      const wardError = await checkWardInOrganization(validatedData.ward_id, existingPool.organization_id);
+      if (wardError) return res.status(400).json({ error: wardError });
+      updateData.ward_id = validatedData.ward_id;
+      updateData.ward = await resolveWardName(validatedData.ward_id);
     }
     if (validatedData.location) updateData.location = validatedData.location;
     if (validatedData.primary_role) updateData.primary_role = validatedData.primary_role;

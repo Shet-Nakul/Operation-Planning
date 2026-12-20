@@ -4,7 +4,7 @@ import { z } from 'zod';
 import logger from '../config/logger';
 import { generateStaffId } from '../utils/generateStaffId';
 import { resolveDepartmentName } from '../utils/resolveDepartmentName';
-import { resolveWardName } from '../utils/resolveWardName';
+import { resolveWardName, checkWardInOrganization } from '../utils/resolveWardName';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
 import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
 import { provisionStaffUserSafe } from '../services/staffUserProvisioning';
@@ -14,12 +14,6 @@ import { getOrgFilter } from '../utils/getOrgFilter';
 import { SUPER_ADMIN_ROLE } from '../middlewares/auth';
 
 /** null if the ward is fine (or none was given); otherwise the 400 error message. */
-async function checkWardInOrganization(wardId: number | null | undefined, organizationId: number): Promise<string | null> {
-  if (wardId === null || wardId === undefined) return null;
-  const ward = await prisma.ward.findUnique({ where: { id: wardId }, select: { organization_id: true } });
-  return ward && ward.organization_id === organizationId ? null : `ward_id ${wardId} does not exist in this organization`;
-}
-
 function canAccessOrganization(req: Request, organizationId: number): boolean {
   const user = (req as any).user;
   return user?.role === SUPER_ADMIN_ROLE || user?.organization_id === organizationId;

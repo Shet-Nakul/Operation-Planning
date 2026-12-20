@@ -190,8 +190,14 @@ async function checkSpecializationUsage(_organizationId: number, _name: string):
 }
 
 async function checkWardUsage(wardId: number): Promise<string[]> {
-  const count = await prisma.staff.count({ where: { ward_id: wardId } });
-  return count > 0 ? [`${count} staff member(s)`] : [];
+  const [staffCount, poolCount] = await Promise.all([
+    prisma.staff.count({ where: { ward_id: wardId } }),
+    prisma.resourcePool.count({ where: { ward_id: wardId } }),
+  ]);
+  const usages: string[] = [];
+  if (staffCount > 0) usages.push(`${staffCount} staff member(s)`);
+  if (poolCount > 0) usages.push(`${poolCount} resource pool(s)`);
+  return usages;
 }
 
 async function checkDepartmentUsage(departmentId: number): Promise<string[]> {
@@ -669,9 +675,10 @@ export async function updateWard(req: Request, res: Response) {
     const validatedData = wardSchema.partial().parse(req.body);
     const ward = await prisma.$transaction(async (tx) => {
       const updated = await tx.ward.update({ where: { id: Number(id) }, data: validatedData });
-      // Keep Staff.ward (the ward's name) in step with a rename.
+      // Keep Staff.ward and ResourcePool.ward (the ward's name) in step with a rename.
       if (updated.name !== existing.name) {
         await tx.staff.updateMany({ where: { ward_id: updated.id }, data: { ward: updated.name } });
+        await tx.resourcePool.updateMany({ where: { ward_id: updated.id }, data: { ward: updated.name } });
       }
       return updated;
     });

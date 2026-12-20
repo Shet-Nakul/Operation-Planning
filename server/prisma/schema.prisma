@@ -18,40 +18,40 @@ enum AttendanceStatus {
 }
 
 model Organization {
-  id              Int      @id @default(autoincrement())
-  name            String
-  location        String?
-  contact_number  String?
-  contact_email   String?
-  status          String   @default("ACTIVE")
-  created_at      DateTime @default(now())
-  updated_at      DateTime @updatedAt
+  id             Int      @id @default(autoincrement())
+  name           String
+  location       String?
+  contact_number String?
+  contact_email  String?
+  status         String   @default("ACTIVE")
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
 
-  users             User[]
-  activity_logs     UserActivityLog[]
-  global_settings   GlobalSettings?
-  staff_tags        StaffTag[]
-  specializations   Specialization[]
-  departments       Department[]
-  wards             Ward[]
-  skills            Skill[]
-  resource_types    ResourceType[]
-  surgery_status_catalog SurgeryStatusCatalog[]
-  shifts            Shift[]
-  forbidden_patterns ForbiddenPattern[]
-  contracts         Contract[]
-  staff             Staff[]
-  resource_pools    ResourcePool[]
+  users                    User[]
+  activity_logs            UserActivityLog[]
+  global_settings          GlobalSettings?
+  staff_tags               StaffTag[]
+  specializations          Specialization[]
+  departments              Department[]
+  wards                    Ward[]
+  skills                   Skill[]
+  resource_types           ResourceType[]
+  surgery_status_catalog   SurgeryStatusCatalog[]
+  shifts                   Shift[]
+  forbidden_patterns       ForbiddenPattern[]
+  contracts                Contract[]
+  staff                    Staff[]
+  resource_pools           ResourcePool[]
   renewable_resource_pools RenewableResourcePool[]
-  non_renewable_resources NonRenewableResource[]
-  operation_types   OperationType[]
-  phase_resources   PhaseResource[]
-  rosterings        Rostering[]
-  surgeries         Surgery[]
-  leave_types       LeaveType[]
-  leave_shift_requests LeaveShiftRequest[]
-  access_requests   AccessRequest[]
-  attendances       Attendance[]
+  non_renewable_resources  NonRenewableResource[]
+  operation_types          OperationType[]
+  phase_resources          PhaseResource[]
+  rosterings               Rostering[]
+  surgeries                Surgery[]
+  leave_types              LeaveType[]
+  leave_shift_requests     LeaveShiftRequest[]
+  access_requests          AccessRequest[]
+  attendances              Attendance[]
 
   @@map("organizations")
 }
@@ -67,57 +67,57 @@ model Role {
 }
 
 model User {
-  id              Int          @id @default(autoincrement())
-  organization_id Int?
-  organization    Organization? @relation(fields: [organization_id], references: [id])
-  role_id         Int
-  role            Role         @relation(fields: [role_id], references: [id])
-  first_name      String
-  last_name       String?
-  email           String       @unique
-  password_hash   String
-  refresh_token   String?
-  is_active       Boolean      @default(true)
-  permissions     String[]     @default([])
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
-  activity_logs   UserActivityLog[]
-  access_requests AccessRequest[]
-  attendance_created Attendance[] @relation("AttendanceCreatedBy")
-  attendance_updated Attendance[] @relation("AttendanceUpdatedBy")
+  id                 Int               @id @default(autoincrement())
+  organization_id    Int?
+  organization       Organization?     @relation(fields: [organization_id], references: [id])
+  role_id            Int
+  role               Role              @relation(fields: [role_id], references: [id])
+  first_name         String
+  last_name          String?
+  email              String            @unique
+  password_hash      String
+  refresh_token      String?
+  is_active          Boolean           @default(true)
+  permissions        String[]          @default([])
+  created_at         DateTime          @default(now())
+  updated_at         DateTime          @updatedAt
+  activity_logs      UserActivityLog[]
+  access_requests    AccessRequest[]
+  attendance_created Attendance[]      @relation("AttendanceCreatedBy")
+  attendance_updated Attendance[]      @relation("AttendanceUpdatedBy")
 
   @@map("users")
 }
 
 model AccessRequest {
-  id                 Int      @id @default(autoincrement())
-  user_id            Int
-  user               User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  organization_id    Int
-  organization       Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  id                    Int          @id @default(autoincrement())
+  user_id               Int
+  user                  User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  organization_id       Int
+  organization          Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
   requested_permissions String[]
-  reason             String?
-  status             String   @default("PENDING")
-  reviewed_by        Int?
-  reviewed_at        DateTime?
-  created_at         DateTime @default(now())
-  updated_at         DateTime @updatedAt
+  reason                String?
+  status                String       @default("PENDING")
+  reviewed_by           Int?
+  reviewed_at           DateTime?
+  created_at            DateTime     @default(now())
+  updated_at            DateTime     @updatedAt
 
   @@map("access_requests")
 }
 
 model GlobalSettings {
-  id                        Int          @id @default(autoincrement())
-  organization_id           Int          @unique
-  organization              Organization @relation(fields: [organization_id], references: [id])
-  operation_hours_start     String       @default("08:00")
-  operation_hours_end       String       @default("18:00")
-  surgery_planning_horizon  Int          @default(3)
-  roster_planning_horizon   Int          @default(28)
-  surgery_planning_resolution Int        @default(15)
-  schedule_date             Int          @default(1)
-  created_at                DateTime     @default(now())
-  updated_at                DateTime     @updatedAt
+  id                          Int          @id @default(autoincrement())
+  organization_id             Int          @unique
+  organization                Organization @relation(fields: [organization_id], references: [id])
+  operation_hours_start       String       @default("08:00")
+  operation_hours_end         String       @default("18:00")
+  surgery_planning_horizon    Int          @default(3)
+  roster_planning_horizon     Int          @default(28)
+  surgery_planning_resolution Int          @default(15)
+  schedule_date               Int          @default(1)
+  created_at                  DateTime     @default(now())
+  updated_at                  DateTime     @updatedAt
 
   @@map("global_settings")
 }
@@ -151,17 +151,17 @@ model Specialization {
 }
 
 model Department {
-  id              Int              @id @default(autoincrement())
+  id              Int            @id @default(autoincrement())
   organization_id Int
-  organization    Organization     @relation(fields: [organization_id], references: [id])
+  organization    Organization   @relation(fields: [organization_id], references: [id])
   name            String
   description     String?
-  status          String           @default("ACTIVE")
-  created_at      DateTime         @default(now())
-  updated_at      DateTime         @updatedAt
-  staff           Staff[]         @relation("StaffDepartment")
-  resource_pools  ResourcePool[]  @relation("PoolDepartment")
-  surgeries       Surgery[]       @relation("SurgeryDepartment")
+  status          String         @default("ACTIVE")
+  created_at      DateTime       @default(now())
+  updated_at      DateTime       @updatedAt
+  staff           Staff[]        @relation("StaffDepartment")
+  resource_pools  ResourcePool[] @relation("PoolDepartment")
+  surgeries       Surgery[]      @relation("SurgeryDepartment")
 
   @@unique([organization_id, name])
   @@map("departments")
@@ -169,15 +169,16 @@ model Department {
 
 /// Ward catalog (/api/catalogs/wards). Same shape as Department; staff can be assigned one (Staff.ward_id).
 model Ward {
-  id              Int          @id @default(autoincrement())
+  id              Int            @id @default(autoincrement())
   organization_id Int
-  organization    Organization @relation(fields: [organization_id], references: [id])
+  organization    Organization   @relation(fields: [organization_id], references: [id])
   name            String
   description     String?
-  status          String       @default("ACTIVE")
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
-  staff           Staff[]      @relation("StaffWard")
+  status          String         @default("ACTIVE")
+  created_at      DateTime       @default(now())
+  updated_at      DateTime       @updatedAt
+  staff           Staff[]        @relation("StaffWard")
+  pools           ResourcePool[] @relation("PoolWard")
 
   @@unique([organization_id, name])
   @@map("wards")
@@ -211,18 +212,18 @@ model ResourceType {
 }
 
 model LeaveType {
-  id              Int          @id @default(autoincrement())
-  organization_id Int
-  organization    Organization @relation(fields: [organization_id], references: [id])
-  name            String
-  description     String?
-  status          String       @default("ACTIVE")
+  id                   Int                 @id @default(autoincrement())
+  organization_id      Int
+  organization         Organization        @relation(fields: [organization_id], references: [id])
+  name                 String
+  description          String?
+  status               String              @default("ACTIVE")
   /// annualEntitlements key contracts use for this leave type, e.g. monthlyEntitledPayedLeaves
-  entitlement_key String
+  entitlement_key      String
   /// YYYY-MM-DD. Top-ups start on this date. Monthly keys: topped up on its day of the month; yearly keys: on its day+month.
-  effective_from  String
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  effective_from       String
+  created_at           DateTime            @default(now())
+  updated_at           DateTime            @updatedAt
   leave_shift_requests LeaveShiftRequest[]
 
   @@unique([organization_id, name])
@@ -258,8 +259,8 @@ model SurgeryStatusCatalog {
   id              Int          @id @default(autoincrement())
   organization_id Int
   organization    Organization @relation(fields: [organization_id], references: [id])
-  name            String                               // e.g. DRAFT, ESTIMATED, PLANNING
-  to_plan         Boolean      @default(false)         // if true, surgeries with this status are included in planning payloads
+  name            String // e.g. DRAFT, ESTIMATED, PLANNING
+  to_plan         Boolean      @default(false) // if true, surgeries with this status are included in planning payloads
   description     String?
   created_at      DateTime     @default(now())
   updated_at      DateTime     @updatedAt
@@ -287,15 +288,15 @@ model Shift {
 }
 
 model ForbiddenPattern {
-  id                Int          @id @default(autoincrement())
-  organization_id   Int
-  organization      Organization @relation(fields: [organization_id], references: [id])
-  scope             String       @default("GLOBAL")
-  applies_to        String       @default("ALL_CONTRACT_TYPES")
-  forbidden_patterns Json        @default("[]")
-  metadata          Json?        @default("{}")
-  created_at        DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  id                 Int          @id @default(autoincrement())
+  organization_id    Int
+  organization       Organization @relation(fields: [organization_id], references: [id])
+  scope              String       @default("GLOBAL")
+  applies_to         String       @default("ALL_CONTRACT_TYPES")
+  forbidden_patterns Json         @default("[]")
+  metadata           Json?        @default("{}")
+  created_at         DateTime     @default(now())
+  updated_at         DateTime     @updatedAt
 
   @@map("forbidden_patterns")
 }
@@ -336,10 +337,10 @@ model UserActivityLog {
 }
 
 model Staff {
-  id              Int              @id @default(autoincrement())
+  id              Int          @id @default(autoincrement())
   organization_id Int
-  organization    Organization     @relation(fields: [organization_id], references: [id])
-  staff_id        String           @unique
+  organization    Organization @relation(fields: [organization_id], references: [id])
+  staff_id        String       @unique
 
   // Personal Details
   name            String
@@ -349,35 +350,35 @@ model Staff {
   profile_picture String?
 
   // Professional Primary Details
-  department_id   Int?
-  departmentRel Department?     @relation("StaffDepartment", fields: [department_id], references: [id])
-  department      String?          // Backwards compatibility
+  department_id        Int?
+  departmentRel        Department? @relation("StaffDepartment", fields: [department_id], references: [id])
+  department           String? // Backwards compatibility
   /// Optional ward (Ward catalog). `ward` mirrors the linked Ward's name, like `department`.
-  ward_id         Int?
-  wardRel         Ward?            @relation("StaffWard", fields: [ward_id], references: [id])
-  ward            String?
-  designation     String?
-  contract_id     String? // Reference to Contract name or ID
+  ward_id              Int?
+  wardRel              Ward?       @relation("StaffWard", fields: [ward_id], references: [id])
+  ward                 String?
+  designation          String?
+  contract_id          String? // Reference to Contract name or ID
   /// When the current contract_id was assigned (staff create / contract change). A contract held for
   /// fewer than 364 days is settled pro-rata when it is changed (see planContractSwitch). Server-managed.
   contract_assigned_at DateTime?
-  supervisor      String?
-  
+  supervisor           String?
+
   // Professional Secondary Details
-  skills          Json?        @default("[]")
-  certifications  Json?        @default("[]")
-  roles           Json?        @default("[]")
-  role_distribution Json?      @default("{}")
-  weekly_template Json?        @default("{}")
-  pool_assignments Json?       @default("[]")
+  skills                Json?                @default("[]")
+  certifications        Json?                @default("[]")
+  roles                 Json?                @default("[]")
+  role_distribution     Json?                @default("{}")
+  weekly_template       Json?                @default("{}")
+  pool_assignments      Json?                @default("[]")
   /// Copy of the contract's configuration.annualEntitlements (e.g. {"yearlyEntitledCasualLeaves": 12}),
   /// set on create and whenever contract_id changes. Server-managed.
-  availableEntitlements Json   @default("{}") @map("available_entitlements")
-  entitlement_accruals EntitlementAccrual[]
-  leave_shift_requests LeaveShiftRequest[]
-  attendances     Attendance[]
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  availableEntitlements Json                 @default("{}") @map("available_entitlements")
+  entitlement_accruals  EntitlementAccrual[]
+  leave_shift_requests  LeaveShiftRequest[]
+  attendances           Attendance[]
+  created_at            DateTime             @default(now())
+  updated_at            DateTime             @updatedAt
 
   @@map("staff")
 }
@@ -391,7 +392,7 @@ model Attendance {
   staff           Staff            @relation(fields: [staff_id], references: [id], onDelete: Cascade)
   shift_id        Int
   shift           Shift            @relation(fields: [shift_id], references: [id])
-  date            String           // YYYY-MM-DD
+  date            String // YYYY-MM-DD
   status          AttendanceStatus
   created_by      Int?
   createdBy       User?            @relation("AttendanceCreatedBy", fields: [created_by], references: [id], onDelete: SetNull)
@@ -426,74 +427,77 @@ model EntitlementAccrual {
 }
 
 model ResourcePool {
-  id              Int              @id @default(autoincrement())
+  id              Int          @id @default(autoincrement())
   organization_id Int
-  organization    Organization     @relation(fields: [organization_id], references: [id])
-  pool_id         String           @unique
+  organization    Organization @relation(fields: [organization_id], references: [id])
+  pool_id         String       @unique
   pool_name       String
   department_id   Int?
-  departmentRel   Department?      @relation("PoolDepartment", fields: [department_id], references: [id])
-  department      String?          // Backwards compatibility
+  departmentRel   Department?  @relation("PoolDepartment", fields: [department_id], references: [id])
+  department      String? // Backwards compatibility
+  ward_id         Int?
+  wardRel         Ward?        @relation("PoolWard", fields: [ward_id], references: [id], onDelete: SetNull)
+  ward            String? // Kept in sync with Ward.name
   location        String?
   primary_role    String?
   static_pct      Int          @default(50)
   dynamic_pct     Int          @default(50)
   metadata        Json?        @default("{}")
-  
-  demand_configs  PoolDemandConfig[]
-  resources       PoolResource[]
 
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  demand_configs PoolDemandConfig[]
+  resources      PoolResource[]
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
 
   @@map("resource_pools")
 }
 
 model PoolResource {
-  id              Int          @id @default(autoincrement())
-  resource_id     String       @unique
+  id              Int                       @id @default(autoincrement())
+  resource_id     String                    @unique
   pool_id         Int
-  pool            ResourcePool @relation(fields: [pool_id], references: [id], onDelete: Cascade)
+  pool            ResourcePool              @relation(fields: [pool_id], references: [id], onDelete: Cascade)
   name            String
   description     String?
-  status          String       @default("AVAILABLE")
-  weekly_template Json         @default("{}")
-  block_bookings  Json         @default("[]")
+  status          String                    @default("AVAILABLE")
+  weekly_template Json                      @default("{}")
+  block_bookings  Json                      @default("[]")
   reservations    PoolResourceReservation[]
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  created_at      DateTime                  @default(now())
+  updated_at      DateTime                  @updatedAt
 
   @@map("pool_resources")
 }
 
 model PoolResourceReservation {
-  id              Int          @id @default(autoincrement())
-  reservation_id  String       @unique
-  resource_id     Int
-  resource        PoolResource @relation(fields: [resource_id], references: [id], onDelete: Cascade)
-  date            String
-  start_time      String
-  end_time        String
-  reason          String?
-  reference_id    String?
-  status          String       @default("ACTIVE")
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  id             Int          @id @default(autoincrement())
+  reservation_id String       @unique
+  resource_id    Int
+  resource       PoolResource @relation(fields: [resource_id], references: [id], onDelete: Cascade)
+  date           String
+  start_time     String
+  end_time       String
+  reason         String?
+  reference_id   String?
+  status         String       @default("ACTIVE")
+  created_at     DateTime     @default(now())
+  updated_at     DateTime     @updatedAt
 
   @@map("pool_resource_reservations")
 }
 
 model PoolDemandConfig {
-  id              Int          @id @default(autoincrement())
-  pool_id         Int
-  pool            ResourcePool @relation(fields: [pool_id], references: [id])
-  effective_from  DateTime
-  effective_to    DateTime?
-  demand_matrix   Json         @default("[]")
-  weekly_hours    Int          @default(0)
-  
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  id             Int          @id @default(autoincrement())
+  pool_id        Int
+  pool           ResourcePool @relation(fields: [pool_id], references: [id])
+  effective_from DateTime
+  effective_to   DateTime?
+  demand_matrix  Json         @default("[]")
+  weekly_hours   Int          @default(0)
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
 
   @@map("pool_demand_configs")
 }
@@ -504,7 +508,7 @@ model RenewableResourcePool {
   organization    Organization @relation(fields: [organization_id], references: [id])
   pool_id         String       @unique
   pool_name       String
-  resource_type   String       // BED, EQUIPMENT, ROOM, DEVICE, VEHICLE
+  resource_type   String // BED, EQUIPMENT, ROOM, DEVICE, VEHICLE
   department      String?
   location        String?
   total_capacity  Int          @default(0)
@@ -512,98 +516,98 @@ model RenewableResourcePool {
   weekly_template Json?        @default("{}") // per-day open hours: {monday: [["HH:mm","HH:mm"]], ...}
   reservations    Json?        @default("[]") // [{id, resource_id, start, end, type}]
   metadata        Json?        @default("{}")
-  
-  units           ResourceUnit[]
-  
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+
+  units ResourceUnit[]
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
 
   @@map("renewable_resource_pools")
 }
 
 model ResourceUnit {
-  id              Int                   @id @default(autoincrement())
-  pool_id         Int
-  pool            RenewableResourcePool @relation(fields: [pool_id], references: [id])
-  unit_id         String                @unique
-  status          String                @default("AVAILABLE") // AVAILABLE, IN_USE, MAINTENANCE, RESERVED, BLOCKED
-  status_till     DateTime?             // when the current status is expected to expire
-  variant         String?
-  attributes      Json?                 @default("{}")
-  block_bookings  Json                  @default("[]") // [{type:"date_range",from,to,reason?}|{type:"weekly",day,start,end,reason?}]
+  id             Int                   @id @default(autoincrement())
+  pool_id        Int
+  pool           RenewableResourcePool @relation(fields: [pool_id], references: [id])
+  unit_id        String                @unique
+  status         String                @default("AVAILABLE") // AVAILABLE, IN_USE, MAINTENANCE, RESERVED, BLOCKED
+  status_till    DateTime? // when the current status is expected to expire
+  variant        String?
+  attributes     Json?                 @default("{}")
+  block_bookings Json                  @default("[]") // [{type:"date_range",from,to,reason?}|{type:"weekly",day,start,end,reason?}]
 
-  assigned_to     String?
-  assigned_at     DateTime?
+  assigned_to       String?
+  assigned_at       DateTime?
   estimated_release DateTime?
-  last_released_at DateTime?
+  last_released_at  DateTime?
 
-  reservations    ResourceUnitReservation[]
+  reservations ResourceUnitReservation[]
 
-  created_at      DateTime              @default(now())
-  updated_at      DateTime              @updatedAt
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
 
   @@map("resource_units")
 }
 
 model ResourceUnitReservation {
-  id              Int          @id @default(autoincrement())
-  reservation_id  String       @unique
-  unit_id         Int
-  unit            ResourceUnit @relation(fields: [unit_id], references: [id], onDelete: Cascade)
-  from_datetime   String
-  to_datetime     String
-  reason          String?
-  reference_id    String?
-  status          String       @default("ACTIVE") // ACTIVE, CANCELLED
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
+  id             Int          @id @default(autoincrement())
+  reservation_id String       @unique
+  unit_id        Int
+  unit           ResourceUnit @relation(fields: [unit_id], references: [id], onDelete: Cascade)
+  from_datetime  String
+  to_datetime    String
+  reason         String?
+  reference_id   String?
+  status         String       @default("ACTIVE") // ACTIVE, CANCELLED
+  created_at     DateTime     @default(now())
+  updated_at     DateTime     @updatedAt
 
   @@map("resource_unit_reservations")
 }
 
 model NonRenewableResource {
-  id                Int          @id @default(autoincrement())
-  organization_id   Int
-  organization      Organization @relation(fields: [organization_id], references: [id])
-  resource_id       String       @unique
-  name              String
-  spec              String?
-  category          String       // BLOOD_PRODUCT, MEDICATION, SUPPLY, etc.
-  uom               String       // UNIT, BAG, BOTTLE, ML, MG, etc.
-  stockpile_qty     Int          @default(0)
-  min_required_qty  Int          @default(0)
-  status            String       @default("AVAILABLE") // AVAILABLE, SHORTAGE, OUT_OF_STOCK, MAINTENANCE
-  created_at        DateTime     @default(now())
-  updated_at        DateTime     @updatedAt
+  id               Int          @id @default(autoincrement())
+  organization_id  Int
+  organization     Organization @relation(fields: [organization_id], references: [id])
+  resource_id      String       @unique
+  name             String
+  spec             String?
+  category         String // BLOOD_PRODUCT, MEDICATION, SUPPLY, etc.
+  uom              String // UNIT, BAG, BOTTLE, ML, MG, etc.
+  stockpile_qty    Int          @default(0)
+  min_required_qty Int          @default(0)
+  status           String       @default("AVAILABLE") // AVAILABLE, SHORTAGE, OUT_OF_STOCK, MAINTENANCE
+  created_at       DateTime     @default(now())
+  updated_at       DateTime     @updatedAt
 
   @@map("non_renewable_resources")
 }
 
 model OperationType {
-  id                Int          @id @default(autoincrement())
-  organization_id   Int
-  organization      Organization @relation(fields: [organization_id], references: [id])
-  category          String
-  name              String
+  id              Int          @id @default(autoincrement())
+  organization_id Int
+  organization    Organization @relation(fields: [organization_id], references: [id])
+  category        String
+  name            String
   status          String       @default("ACTIVE")
-  created_at        DateTime     @default(now())
-  updated_at        DateTime     @updatedAt
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
 
   @@unique([organization_id, category, name])
   @@map("operation_types")
 }
 
 model PhaseResource {
-  id                Int          @id @default(autoincrement())
-  organization_id   Int
-  organization      Organization @relation(fields: [organization_id], references: [id])
-  type              String
-  name              String
-  default_count     Int          @default(1)
-  roles             Json         @default("[]")
-  status            String       @default("ACTIVE")
-  created_at        DateTime     @default(now())
-  updated_at        DateTime     @updatedAt
+  id              Int          @id @default(autoincrement())
+  organization_id Int
+  organization    Organization @relation(fields: [organization_id], references: [id])
+  type            String
+  name            String
+  default_count   Int          @default(1)
+  roles           Json         @default("[]")
+  status          String       @default("ACTIVE")
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
 
   @@map("phase_resources")
 }
@@ -621,17 +625,17 @@ model SurgeryPlanResult {
 }
 
 model Rostering {
-  id                Int      @id @default(autoincrement())
-  organization_id   Int
-  organization      Organization @relation(fields: [organization_id], references: [id])
-  year              Int
-  month             Int
-  employee_centric  Json
-  pool_centric      Json
-  date_centric      Json
-  stats             Json
-  created_at        DateTime @default(now())
-  updated_at        DateTime @updatedAt
+  id               Int          @id @default(autoincrement())
+  organization_id  Int
+  organization     Organization @relation(fields: [organization_id], references: [id])
+  year             Int
+  month            Int
+  employee_centric Json
+  pool_centric     Json
+  date_centric     Json
+  stats            Json
+  created_at       DateTime     @default(now())
+  updated_at       DateTime     @updatedAt
 
   @@unique([organization_id, year, month])
   @@map("rosterings")
@@ -647,7 +651,7 @@ model Surgery {
   infection_type  Int          @default(0)
   department_id   Int?
   departmentRel   Department?  @relation("SurgeryDepartment", fields: [department_id], references: [id])
-  department      String?          // Backwards compatibility
+  department      String? // Backwards compatibility
   status          String       @default("DRAFT") // DRAFT -> ESTIMATED -> PLANNING -> PLANNED -> IN_PROGRESS -> DONE | CANCELLED
   time_windows    Json         @default("{}")
   stages          Json         @default("{}")

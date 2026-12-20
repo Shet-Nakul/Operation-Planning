@@ -100,7 +100,7 @@ export default function StaffSelfProfile({ staff, onRefresh, refreshing }: { sta
             <h3 className="break-words text-xl font-extrabold text-slate-900">{staff.name}</h3>
             <p className="mt-1 text-sm text-slate-500">{staff.designation || 'Designation not recorded'}</p>
             <p className="mt-3 inline-flex rounded-full bg-blue-50 px-3 py-1 font-mono text-xs font-semibold text-blue-700">{staff.staff_id}</p>
-            <dl className="mt-6 space-y-4 border-t border-slate-100 pt-5"><Field label="Department" value={staff.department} /><Field label="Primary supervisor" value={staff.supervisor} /><Field label="Profile created" value={dateLabel(staff.created_at)} /><Field label="Last updated" value={dateLabel(staff.updated_at)} /></dl>
+            <dl className="mt-6 space-y-4 border-t border-slate-100 pt-5"><Field label="Department" value={staff.department} /><Field label="Ward" value={staff.ward} /><Field label="Primary supervisor" value={staff.supervisor} /><Field label="Profile created" value={dateLabel(staff.created_at)} /><Field label="Last updated" value={dateLabel(staff.updated_at)} /></dl>
           </div>
         </section>
         <Section title="Upcoming Time Off" icon={<CalendarDays size={17} />}>
@@ -115,7 +115,7 @@ export default function StaffSelfProfile({ staff, onRefresh, refreshing }: { sta
           <dl className="grid gap-6 sm:grid-cols-2"><Field label="Full name" value={staff.name} /><Field label="Employee ID" value={staff.staff_id} /><Field label="Email address" value={staff.email} /><Field label="Phone number" value={staff.phone} /><Field label="Address" value={staff.address} /></dl>
         </Section>
         <Section title="Employment & Contract" icon={<Briefcase size={17} />}>
-          <dl className="grid gap-6 sm:grid-cols-2"><Field label="Designation" value={staff.designation} /><Field label="Department" value={staff.department} /><Field label="Supervisor" value={staff.supervisor} /><Field label="Contract ID" value={staff.contract_id} /><Field label="Contract name" value={contract?.name} /><Field label="Contract type" value={contract?.type} /><Field label="Contract status" value={contract?.status} /><Field label="Contract assigned" value={dateLabel(staff.contract_assigned_at)} /></dl>
+          <dl className="grid gap-6 sm:grid-cols-2"><Field label="Designation" value={staff.designation} /><Field label="Department" value={staff.department} /><Field label="Ward" value={staff.ward} /><Field label="Supervisor" value={staff.supervisor} /><Field label="Contract ID" value={staff.contract_id} /><Field label="Contract name" value={contract?.name} /><Field label="Contract type" value={contract?.type} /><Field label="Contract status" value={contract?.status} /><Field label="Contract assigned" value={dateLabel(staff.contract_assigned_at)} /></dl>
         </Section>
         <Section title="Leave Balances" icon={<CalendarDays size={17} />}>
           {balanceEntries.length ? <dl className="grid gap-3 sm:grid-cols-2">

@@ -14,7 +14,8 @@ import {
   BarChart3,
   TrendingUp,
   Info,
-  Loader2
+  Loader2,
+  ClipboardCheck
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
@@ -34,6 +35,7 @@ type PoolDetailProps = {
   poolId: string;
   onBack: () => void;
   onEditDemand: () => void;
+  onOpenAttendance?: () => void;
   shiftMeta?: { name: string; start: string; end: string }[];
   onOpenStaffRostering?: (focus: { orgId: number; employeeId: string; dateIso: string; shiftKey: string; poolId: string }) => void;
   rebuildPending?: boolean;
@@ -70,7 +72,7 @@ function normalizeShiftKey(value: string): string {
   return String(value ?? '').trim().toLowerCase();
 }
 
-export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDemand, shiftMeta, onOpenStaffRostering, rebuildPending, onRebuildResolved }) => {
+export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDemand, onOpenAttendance, shiftMeta, onOpenStaffRostering, rebuildPending, onRebuildResolved }) => {
   const { pushToast, store, activeOrgId } = useAppStore();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -586,7 +588,14 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
               {departmentLabel} • {(detail?.location ?? '—')}
             </p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
+            {onOpenAttendance && <button
+              type="button"
+              onClick={onOpenAttendance}
+              className="px-5 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold flex items-center gap-2 hover:bg-slate-50 transition-all"
+            >
+              <ClipboardCheck className="w-4 h-4" /> Attendance
+            </button>}
             <button
               onClick={onEditDemand}
               className="px-5 py-3 rounded-xl bg-slate-100 text-slate-700 font-bold flex items-center gap-2 hover:bg-slate-200 transition-all"

@@ -19,11 +19,13 @@ import { PoolDirectory } from './components/hr-pool/PoolDirectory';
 import { NewResourcePool } from './components/hr-pool/NewResourcePool';
 import { PoolDemand } from './components/hr-pool/PoolDemand';
 import { PoolDetail } from './components/hr-pool/PoolDetail';
+import { PoolAttendance } from './components/hr-pool/PoolAttendance';
 import { EMPTY_HR_POOL_CREATE_DRAFT, type Member, type Shift, type ViewState as PoolView } from './components/hr-pool/types';
 import { ToastHost } from './components/ui/ToastHost';
 import { Brand } from './components/layout/Brand';
 import { displayName } from './lib/displayName';
 import { useAppStore } from './context/AppStoreContext';
+import { staffAssignmentChanges } from './lib/staffAssignments';
 import { usePendingStaffRequests } from './hooks/usePendingStaffRequests';
 import {
   clearAuthSession, deleteStaffById, getOrganizationById, getStaff, readAuthSession,
@@ -49,6 +51,7 @@ function mapStaff(row: ServerStaff): StaffMember {
     id: String(row.id), employeeId: row.staff_id.startsWith('#') ? row.staff_id : `#${row.staff_id}`,
     name: row.name, title: row.designation || 'Clinical Staff', specialization: skills.length ? skills : ['General'],
     contractId: row.contract_id || '', departmentId: row.department_id ?? undefined, department: row.department ?? undefined,
+    wardId: row.ward_id ?? undefined, ward: row.ward ?? undefined,
     supervisor: row.supervisor || 'Hospital Admin', status: 'Active', email: row.email || '',
     skills: skills.length ? skills : ['General Medicine'], weeklySchedule,
     effortRoles: [...roles].map(role => ({ id: `${row.id}-${role}`, type: 'CLINICAL', description: role, percentage: Math.round((distribution[role] || 0) * 100) })),
@@ -130,7 +133,7 @@ export default function App() {
     if (view === 'new-pool' && poolView === 'directory') {
       setPoolId(null); setDraft(EMPTY_HR_POOL_CREATE_DRAFT); setDemand([]); setMembers([]);
     }
-    if (view !== 'pool-detail' && view !== 'pool-demand') setRebuild(false);
+    if (view !== 'pool-detail' && view !== 'pool-demand' && view !== 'pool-attendance') setRebuild(false);
     setPoolView(view);
   };
   const selectedStaff = store.staff.find(member => member.id === staffId);
@@ -198,7 +201,7 @@ export default function App() {
                   }, {});
                   const role_distribution = member.effortRoles.reduce<Record<string, number>>((result, role) => { result[role.description || role.type] = role.percentage / 100; return result; }, {});
                   await updateStaffById(member.id, { personal_details: { staff_id: member.employeeId.replace(/^#/, ''), name: member.name, email: member.email },
-                    professional_primary_details: { designation: member.title, contract_id: member.contractId, supervisor: member.supervisor },
+                    professional_primary_details: { designation: member.title, contract_id: member.contractId, supervisor: member.supervisor, ...staffAssignmentChanges(store.staff.find(item => item.id === member.id), member) },
                     professional_secondary_details: { skills: member.skills, roles: member.effortRoles.map(role => role.description), role_distribution, weekly_template, pool_assignments: member.pools.map(pool_id => ({ pool_id })) } });
                   const rows = await getStaff({ orgId });
                   replaceStaff(rows.map(mapStaff));
@@ -211,7 +214,9 @@ export default function App() {
             ? <NewResourcePool onNavigate={navigatePool} onPoolCreated={setPoolId} draftForm={draft} onDraftFormChange={setDraft} draftDemandMatrix={demand} onResetDraftDemand={() => setDemand([])} shifts={shifts} setShifts={setShifts} members={members} setMembers={setMembers} />
             : poolView === 'pool-demand'
               ? <PoolDemand poolId={poolId ?? undefined} onBack={() => navigatePool(poolId ? 'pool-detail' : 'new-pool')} draftMatrix={demand} onDraftMatrixChange={setDemand} shiftNames={shiftNames} shiftMeta={shiftMeta} onSaved={() => { setRebuild(true); setPoolView('pool-detail'); }} />
-              : poolId && <PoolDetail poolId={poolId} onBack={() => navigatePool('directory')} onEditDemand={() => navigatePool('pool-demand')} rebuildPending={rebuild} onRebuildResolved={() => setRebuild(false)} shiftMeta={shiftMeta}
+              : poolView === 'pool-attendance'
+                ? poolId && <PoolAttendance key={poolId} poolId={poolId} onBack={() => navigatePool('pool-detail')} onBackToPools={() => navigatePool('directory')} />
+              : poolId && <PoolDetail poolId={poolId} onBack={() => navigatePool('directory')} onEditDemand={() => navigatePool('pool-demand')} onOpenAttendance={() => navigatePool('pool-attendance')} rebuildPending={rebuild} onRebuildResolved={() => setRebuild(false)} shiftMeta={shiftMeta}
                 onOpenStaffRostering={next => { const match = store.staff.find(member => member.employeeId.replace(/^#/, '') === next.employeeId.replace(/^#/, '')); if (!match) { pushToast({ message: `Staff profile not found for ${next.employeeId}`, variant: 'error' }); return; } setStaffId(match.id); setFocus(next); setStaffView('detail'); setTab('staff'); }} />)}
       </main>
     </div>

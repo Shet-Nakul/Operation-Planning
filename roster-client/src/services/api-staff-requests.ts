@@ -2,7 +2,8 @@ import { apiFetch } from './api-core';
 import type { ServerStaff } from './api-staff';
 
 export type StaffRequest = {
-  id: number;
+  /** Server-generated UUID. Treat as opaque: never parse it as a number or sort by it. */
+  id: string;
   staff_id: string;
   staff_name: string;
   staff_department?: string;
@@ -53,8 +54,8 @@ export function createStaffRequest(body: {
   return apiFetch<StaffRequest>('/api/staff-requests', { method: 'POST', body: JSON.stringify(body) }).then(notifyRequestsChanged);
 }
 
-export function reviewStaffRequest(id: number, status: 'APPROVED' | 'REJECTED') {
-  return apiFetch<StaffRequest>(`/api/staff-requests/${id}`, { method: 'PUT', body: JSON.stringify({ status }) }).then(notifyRequestsChanged);
+export function reviewStaffRequest(id: string, status: 'APPROVED' | 'REJECTED') {
+  return apiFetch<StaffRequest>(`/api/staff-requests/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) }).then(notifyRequestsChanged);
 }
 
 // The server only lets the original requester delete a request while it is still PENDING.
@@ -62,8 +63,8 @@ export function canDeleteStaffRequest(request: StaffRequest, userId: number | nu
   return request.status === 'PENDING' && userId != null && request.metadata?.requested_by === userId;
 }
 
-export async function deleteStaffRequest(id: number) {
-  await apiFetch<void>(`/api/staff-requests/${id}`, { method: 'DELETE' });
+export async function deleteStaffRequest(id: string) {
+  await apiFetch<void>(`/api/staff-requests/${encodeURIComponent(id)}`, { method: 'DELETE' });
   window.dispatchEvent(new Event('staff-requests-changed'));
 }
 

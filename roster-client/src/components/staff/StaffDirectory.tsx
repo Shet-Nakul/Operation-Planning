@@ -26,6 +26,7 @@ export default function StaffDirectory({
   const [searchTerm, setSearchTerm] = useState("");
   const [specializationFilter, setSpecializationFilter] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
+  const [wardFilter, setWardFilter] = useState("");
   const [contractIdFilter, setContractIdFilter] = useState("");
   const [supervisorFilter, setSupervisorFilter] = useState("");
 
@@ -56,13 +57,14 @@ export default function StaffDirectory({
 
       const dept = String(member.department ?? '').trim();
       const matchesDept = departmentFilter === "" || dept === departmentFilter;
+      const matchesWard = wardFilter === "" || String(member.ward ?? '').trim() === wardFilter;
 
       const matchesSupervisor = supervisorFilter === "" ||
         member.supervisor.toLowerCase().includes(supervisorFilter.toLowerCase());
 
-      return matchesStaffId && matchesSearch && matchesSpec && matchesDept && matchesContract && matchesSupervisor && isNotArchived;
+      return matchesStaffId && matchesSearch && matchesSpec && matchesDept && matchesWard && matchesContract && matchesSupervisor && isNotArchived;
     });
-  }, [staff, filtersEnabled, staffIdFilter, searchTerm, specializationFilter, departmentFilter, contractIdFilter, supervisorFilter]);
+  }, [staff, filtersEnabled, staffIdFilter, searchTerm, specializationFilter, departmentFilter, wardFilter, contractIdFilter, supervisorFilter]);
 
   const specializationOptions = Array.from(new Set(staff.flatMap(s => s.specialization)));
   const departmentOptions = useMemo(() => {
@@ -78,13 +80,18 @@ export default function StaffDirectory({
       ),
     );
   }, [staff, store.settings?.catalogs]);
+  // Includes inactive wards and names still on staff, so existing assignments remain filterable.
+  const wardOptions = useMemo(() => Array.from(new Set([
+    ...(store.settings?.catalogs?.wards ?? []).map((w) => String(w.name ?? '').trim()),
+    ...staff.map((m) => String(m.ward ?? '').trim()),
+  ].filter(Boolean))).sort((a, b) => a.localeCompare(b)), [staff, store.settings?.catalogs?.wards]);
 
   const [page, setPage] = useState(1);
   const totalPages = Math.max(1, Math.ceil(filteredStaff.length / PAGE_SIZE));
 
   useEffect(() => {
     setPage(1);
-  }, [filtersEnabled, staffIdFilter, searchTerm, specializationFilter, departmentFilter, contractIdFilter, supervisorFilter]);
+  }, [filtersEnabled, staffIdFilter, searchTerm, specializationFilter, departmentFilter, wardFilter, contractIdFilter, supervisorFilter]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -151,6 +158,7 @@ export default function StaffDirectory({
               <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-left">Name & Professional Title</th>
               <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-left">Specialization</th>
               <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-left">Department</th>
+              <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-left">Ward</th>
               <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Contract</th>
               <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-left">Supervisor</th>
               <th className="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Actions</th>
@@ -198,6 +206,20 @@ export default function StaffDirectory({
                     ))}
                   </select>
                 </th>
+                <th className="px-4 py-3 text-left">
+                  <select
+                    aria-label="Filter by ward"
+                    className="w-full min-w-32 bg-white border border-slate-200 h-9 rounded-lg px-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    value={wardFilter}
+                    onChange={(e) => setWardFilter(e.target.value)}
+                    disabled={wardOptions.length === 0}
+                  >
+                    <option value="">All</option>
+                    {wardOptions.map((w) => (
+                      <option key={w} value={w}>{w}</option>
+                    ))}
+                  </select>
+                </th>
                 <th className="px-4 py-3 text-center">
                   <input
                     className="w-full min-w-28 bg-white border border-slate-200 h-9 rounded-lg px-3 text-xs text-center focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -222,6 +244,7 @@ export default function StaffDirectory({
                       setStaffIdFilter('');
                       setSpecializationFilter('');
                       setDepartmentFilter('');
+                      setWardFilter('');
                       setContractIdFilter('');
                       setSupervisorFilter('');
                     }}
@@ -263,6 +286,9 @@ export default function StaffDirectory({
                 </td>
                 <td className="px-6 py-5 text-sm text-slate-600">
                   {String(member.department ?? '').trim() || '—'}
+                </td>
+                <td className="px-6 py-5 text-sm text-slate-600">
+                  {String(member.ward ?? '').trim() || '—'}
                 </td>
                 <td className="px-6 py-5 text-center">
                   <span

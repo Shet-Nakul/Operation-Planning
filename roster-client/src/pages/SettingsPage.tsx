@@ -6,13 +6,14 @@ import { DEFAULT_FORBIDDEN_PATTERNS } from '../types/settings';
 import { toSolverForbiddenPatterns } from '../lib/forbiddenPatterns';
 import { contractUsageByKey, deriveLeaveEntitlementKey, deriveYearlyLeaveEntitlementKey, entitlementPeriodOf, entitlementUnit, unlinkedContractLeaveKeys, withEntitlementPeriod, type EntitlementPeriod } from '../lib/leaveEntitlements';
 
-type Catalog = 'shift' | 'leave_types' | 'departments' | 'skills' | 'specializations' | 'roles';
+type Catalog = 'shift' | 'leave_types' | 'departments' | 'wards' | 'skills' | 'specializations' | 'roles';
 type CatalogRow = { id: number; name: string; alias?: string; start_time?: string; end_time?: string; description?: string | null; status?: string | null; entitlement_key?: string | null; effective_from?: string | null };
 const catalogs: { value: Catalog; label: string; description: string }[] = [
   { value: 'roles', label: 'Roles', description: 'Role labels used across staff rostering.' },
   { value: 'specializations', label: 'Specializations', description: 'Clinical specialties attached to staff.' },
   { value: 'skills', label: 'Skills', description: 'Capabilities and competencies available for assignments.' },
   { value: 'departments', label: 'Departments', description: 'Operational departments used by planning and reporting.' },
+  { value: 'wards', label: 'Wards', description: 'Wards staff can be assigned to, independent of departments and pools.' },
   { value: 'leave_types', label: 'Leave Types', description: 'Leave categories available for staff requests.' },
   { value: 'shift', label: 'Shifts', description: 'Named shift templates with hours and short codes.' },
 ];

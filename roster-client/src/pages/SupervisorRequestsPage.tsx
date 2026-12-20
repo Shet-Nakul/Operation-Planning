@@ -37,7 +37,7 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [status, setStatus] = useState('PENDING');
   const [requestSearch, setRequestSearch] = useState('');
@@ -91,7 +91,7 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
   const visible = requests.filter(request => (status === 'ALL' || request.status === status) &&
     [request.staff_id, request.staff_name, request.staff_department, request.staff_designation, requestTitle(request), request.reason, request.metadata?.target_colleague_name]
       .some(value => String(value || '').toLowerCase().includes(requestSearch.trim().toLowerCase())));
-  const filteredTeam = team.filter(member => [member.staff_id, member.name, member.department, member.designation, member.email]
+  const filteredTeam = team.filter(member => [member.staff_id, member.name, member.department, member.ward, member.designation, member.email]
     .some(value => (value || '').toLowerCase().includes(teamSearch.trim().toLowerCase())));
   const currentRequestPage = Math.min(requestPage, Math.max(1, Math.ceil(visible.length / PAGE_SIZE)));
   const currentTeamPage = Math.min(teamPage, Math.max(1, Math.ceil(filteredTeam.length / PAGE_SIZE)));
@@ -163,7 +163,7 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
 
       <section aria-labelledby="team-reports-heading" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/50 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-5"><div><h3 id="team-reports-heading" className="flex items-center gap-2 text-base font-bold text-slate-900"><Users size={18} className="text-primary" />Direct Reports</h3><p className="mt-1 text-xs text-slate-500">Staff assigned to you as their supervisor</p></div><span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">{team.length} staff members</span></div>
-        <div className="border-b border-slate-200 bg-slate-50/40 px-6 py-3"><div className="relative w-full sm:max-w-xs"><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input aria-label="Search direct reports" placeholder="Search staff, title, or department..." value={teamSearch} onChange={event => { setTeamSearch(event.target.value); setTeamPage(1); }} className={cn(controlStyle, 'w-full pl-9')} /></div></div>
+        <div className="border-b border-slate-200 bg-slate-50/40 px-6 py-3"><div className="relative w-full sm:max-w-xs"><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input aria-label="Search direct reports" placeholder="Search staff, title, department, or ward..." value={teamSearch} onChange={event => { setTeamSearch(event.target.value); setTeamPage(1); }} className={cn(controlStyle, 'w-full pl-9')} /></div></div>
         <div className="overflow-x-auto">
           <table aria-label="Direct reports" className="w-full min-w-[700px] text-left">
             <thead><tr className="border-b border-slate-200 bg-slate-50/50">{['Staff ID', 'Name & Professional Title', 'Department', 'Contact', ...(onViewProfile ? ['Actions'] : [])].map(heading => <th key={heading} scope="col" className={cn(tableHeading, heading === 'Actions' && 'text-center')}>{heading}</th>)}</tr></thead>
@@ -171,7 +171,7 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
               {filteredTeam.slice((currentTeamPage - 1) * PAGE_SIZE, currentTeamPage * PAGE_SIZE).map(member => <tr key={member.id} className="transition-colors hover:bg-slate-50/50">
                 <td className="whitespace-nowrap px-6 py-5 font-mono text-xs text-slate-600">{member.staff_id}</td>
                 <td className="px-6 py-5"><div className="flex items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">{initials(member.name)}</div><div><p className="text-sm font-bold text-slate-900">{member.name}</p><p className="mt-0.5 text-xs text-slate-500">{member.designation || '-'}</p></div></div></td>
-                <td className="px-6 py-5 text-sm text-slate-600">{member.department || '-'}</td>
+                <td className="px-6 py-5 text-sm text-slate-600">{member.department || '-'}{member.ward && <p className="mt-0.5 text-xs text-slate-500">Ward: {member.ward}</p>}</td>
                 <td className="px-6 py-5 text-xs text-slate-500">{member.email || '-'}</td>
                 {onViewProfile && <td className="px-6 py-5 text-center"><button type="button" onClick={() => onViewProfile(String(member.id))} className="whitespace-nowrap rounded px-3 py-2 text-xs font-bold text-blue-600 transition-colors hover:bg-blue-50">View Profile</button></td>}
               </tr>)}

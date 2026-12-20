@@ -11,6 +11,8 @@ import { getAllRosterings, mergeEmployeeRosterings, type ServerEmployeeRostering
 import StaffRequestCenter from "./StaffRequestCenter";
 import EmployeeCalendar from "./EmployeeCalendar";
 import { getStaffRequests, type StaffRequest } from '../../services/api-staff-requests';
+import CatalogSelect from "../ui/CatalogSelect";
+import { activeCatalogOptions } from "../../lib/staffAssignments";
 
 interface ProfileDetailProps {
   member: StaffMember;
@@ -111,6 +113,8 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
     supervisor: member.supervisor,
     contractId: member.contractId,
     skillsText: member.skills.join(', '),
+    departmentId: member.departmentId === undefined ? '' : String(member.departmentId),
+    wardId: member.wardId === undefined ? '' : String(member.wardId),
   });
   const [newBlock, setNewBlock] = useState<Partial<ScheduleBlock>>({
     day: "Monday",
@@ -173,6 +177,8 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
       supervisor: member.supervisor,
       contractId: member.contractId,
       skillsText: member.skills.join(', '),
+      departmentId: member.departmentId === undefined ? '' : String(member.departmentId),
+      wardId: member.wardId === undefined ? '' : String(member.wardId),
     });
     setIsEditing(true);
   };
@@ -202,6 +208,8 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
         contractId: editDraft.contractId.trim() || member.contractId,
         skills: skills.length > 0 ? skills : member.skills,
         specialization: skills.length > 0 ? skills : member.specialization,
+        departmentId: editDraft.departmentId ? Number(editDraft.departmentId) : undefined,
+        wardId: editDraft.wardId ? Number(editDraft.wardId) : undefined,
       });
       setIsEditing(false);
     } finally {
@@ -518,6 +526,30 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
                       onChange={(e) => setEditDraft((d) => ({ ...d, contractId: e.target.value }))}
                     />
                   </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Department</label>
+                    <CatalogSelect
+                      value={editDraft.departmentId}
+                      onChange={(value) => setEditDraft((d) => ({ ...d, departmentId: value }))}
+                      options={activeCatalogOptions(store.settings.catalogs.departments, member.departmentId)}
+                      placeholder="Select Department..."
+                      emptyLabel="No active departments"
+                      allowClear
+                      clearLabel="No department"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Ward</label>
+                    <CatalogSelect
+                      value={editDraft.wardId}
+                      onChange={(value) => setEditDraft((d) => ({ ...d, wardId: value }))}
+                      options={activeCatalogOptions(store.settings.catalogs.wards, member.wardId)}
+                      placeholder="Select Ward..."
+                      emptyLabel="No active wards"
+                      allowClear
+                      clearLabel="No ward"
+                    />
+                  </div>
                   <div className="space-y-1.5 md:col-span-2">
                     <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Skills (comma separated)</label>
                     <input
@@ -630,6 +662,10 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
                 <p className="text-sm font-bold text-slate-900">{String(member.department ?? '').trim() || '—'}</p>
               </div>
               <div className="bg-slate-50 rounded-2xl p-4">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Ward</p>
+                <p className="text-sm font-bold text-slate-900">{String(member.ward ?? '').trim() || '—'}</p>
+              </div>
+              <div className="bg-slate-50 rounded-2xl p-4 col-span-2">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Supervisor</p>
                 <p className="text-sm font-bold text-slate-900">{String(member.supervisor ?? '').trim() || '—'}</p>
               </div>

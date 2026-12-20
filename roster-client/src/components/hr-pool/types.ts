@@ -35,7 +35,7 @@ export interface ResourcePool {
   resourceType?: string;
 }
 
-export type ViewState = 'directory' | 'new-pool' | 'pool-demand' | 'pool-detail';
+export type ViewState = 'directory' | 'new-pool' | 'pool-demand' | 'pool-detail' | 'pool-attendance';
 
 export type HrPoolCreateDraft = {
   poolName: string;

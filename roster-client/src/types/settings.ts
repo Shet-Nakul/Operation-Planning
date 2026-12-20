@@ -6,6 +6,7 @@ export type CatalogSpecialization = { id: number; organization_id: number; name:
 export type CatalogSkill = { id: number; organization_id: number; name: string; description?: string | null; status?: string | null };
 export type CatalogResourceType = { id: number; organization_id: number; name: string; status?: string | null };
 export type CatalogDepartment = { id: number; organization_id: number; name: string; description?: string | null; status?: string | null };
+export type CatalogWard = CatalogDepartment;
 export type CatalogShift = { id: number; organization_id: number; name: string; alias?: string | null; start_time: string; end_time: string; description?: string | null; status?: string | null };
 export type CatalogSettings = {
   staffTags: CatalogStaffTag[];
@@ -13,6 +14,7 @@ export type CatalogSettings = {
   skills: CatalogSkill[];
   resourceTypes: CatalogResourceType[];
   departments: CatalogDepartment[];
+  wards: CatalogWard[];
   shifts: CatalogShift[];
 };
 export type OrgGlobalSettings = { organization_id: number; roster_planning_horizon: number };
@@ -41,6 +43,6 @@ export const DEFAULT_FORBIDDEN_PATTERNS: ForbiddenPattern[] = [
 export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   forbiddenPatterns: [],
   shifts: DEFAULT_SHIFTS,
-  catalogs: { staffTags: [], specializations: [], skills: [], resourceTypes: [], departments: [], shifts: [] },
+  catalogs: { staffTags: [], specializations: [], skills: [], resourceTypes: [], departments: [], wards: [], shifts: [] },
   orgGlobalSettings: { organization_id: 0, roster_planning_horizon: 28 },
 };

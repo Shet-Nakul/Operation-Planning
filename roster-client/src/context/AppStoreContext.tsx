@@ -6,7 +6,7 @@ import { DEFAULT_GLOBAL_SETTINGS, type GlobalSettings } from '../types/settings'
 import { fromSolverForbiddenPatterns } from '../lib/forbiddenPatterns';
 import {
   getCatalogDepartments, getCatalogShifts, getCatalogSkills, getCatalogSpecializations,
-  getCatalogStaffTags, getForbiddenPatternRecords, getOrgGlobalSettings,
+  getCatalogStaffTags, getCatalogWards, getForbiddenPatternRecords, getOrgGlobalSettings,
   readAuthSession, subscribeAuthSession,
 } from '../lib/api';
 
@@ -32,7 +32,7 @@ const initialStore = (): Store => ({
   contracts: [], staff: [], resourcePools: [],
   settings: {
     ...DEFAULT_GLOBAL_SETTINGS,
-    catalogs: { staffTags: [], specializations: [], skills: [], resourceTypes: [], departments: [], shifts: [] },
+    catalogs: { staffTags: [], specializations: [], skills: [], resourceTypes: [], departments: [], wards: [], shifts: [] },
   },
 });
 
@@ -75,10 +75,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       getCatalogStaffTags({ orgId: activeOrgId }), getCatalogSpecializations({ orgId: activeOrgId }),
       getCatalogSkills({ orgId: activeOrgId }), getCatalogDepartments({ orgId: activeOrgId }),
       getCatalogShifts({ orgId: activeOrgId }), getOrgGlobalSettings(activeOrgId),
-      getForbiddenPatternRecords({ orgId: activeOrgId }),
-    ] as const).then(([staffTags, specializations, skills, departments, shifts, global, patterns]) => {
+      getForbiddenPatternRecords({ orgId: activeOrgId }), getCatalogWards({ orgId: activeOrgId }),
+    ] as const).then(([staffTags, specializations, skills, departments, shifts, global, patterns, wards]) => {
       if (cancelled) return;
-      const failures = [staffTags, specializations, skills, departments, shifts, global, patterns].filter(result => result.status === 'rejected');
+      const failures = [staffTags, specializations, skills, departments, shifts, global, patterns, wards].filter(result => result.status === 'rejected');
       if (failures.length) pushToast({ message: `Unable to load ${failures.length} rostering settings source(s). Check your connection and permissions.`, variant: 'error' });
       const globalPattern = patterns.status === 'fulfilled' ? patterns.value.find(row => row.scope?.toUpperCase() === 'GLOBAL') : undefined;
       setStore(previous => ({
@@ -91,6 +91,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             specializations: specializations.status === 'fulfilled' ? specializations.value : previous.settings.catalogs.specializations,
             skills: skills.status === 'fulfilled' ? skills.value : previous.settings.catalogs.skills,
             departments: departments.status === 'fulfilled' ? departments.value : previous.settings.catalogs.departments,
+            wards: wards.status === 'fulfilled' ? wards.value : previous.settings.catalogs.wards,
             shifts: shifts.status === 'fulfilled' ? shifts.value : previous.settings.catalogs.shifts,
           },
           orgGlobalSettings: global.status === 'fulfilled' ? global.value : previous.settings.orgGlobalSettings,

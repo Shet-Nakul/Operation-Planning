@@ -286,6 +286,37 @@ export async function deleteCatalogDepartment(id: number): Promise<void> {
   await apiFetch<void>(`/api/catalogs/departments/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
 }
 
+/** Wards are an organization-level catalog, independent of departments and pools. */
+export type ServerWard = ServerDepartment;
+
+export async function getCatalogWards(params?: { orgId?: number }): Promise<ServerWard[]> {
+  const qs = params?.orgId ? `?orgId=${encodeURIComponent(String(params.orgId))}` : '';
+  return apiFetch<ServerWard[]>(`/api/catalogs/wards${qs}`, { method: 'GET' });
+}
+
+export async function createCatalogWard(body: {
+  organization_id: number;
+  name: string;
+  description?: string;
+  status?: string;
+}): Promise<ServerWard> {
+  return apiFetch<ServerWard>('/api/catalogs/wards', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function updateCatalogWard(
+  id: number,
+  body: Partial<{ name: string; description: string; status: string }>,
+): Promise<ServerWard> {
+  return apiFetch<ServerWard>(`/api/catalogs/wards/${encodeURIComponent(String(id))}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteCatalogWard(id: number): Promise<void> {
+  await apiFetch<void>(`/api/catalogs/wards/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+}
+
 export async function getCatalogShifts(params?: { orgId?: number }): Promise<ServerShift[]> {
   const qs = params?.orgId ? `?orgId=${encodeURIComponent(String(params.orgId))}` : '';
   return apiFetch<ServerShift[]>(`/api/catalogs/shift${qs}`, { method: 'GET' });

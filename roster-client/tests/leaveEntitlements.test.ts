@@ -126,7 +126,7 @@ test('classifies contract entitlements for requestability', () => {
 
 test('pending withdrawal is available only to the requester', () => {
   const base = {
-    id: 12,
+    id: '00000000-0000-4000-8000-000000000012',
     status: 'PENDING',
     metadata: { requested_by: 42 },
   } as unknown as StaffRequest;

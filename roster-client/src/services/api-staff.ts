@@ -11,6 +11,9 @@ export type ServerStaff = {
   profile_picture?: string | null;
   department_id?: number | null;
   department?: string | null;
+  /** Set by the server from ward_id; never send it. */
+  ward_id?: number | null;
+  ward?: string | null;
   designation?: string | null;
   contract_id?: string | null;
   supervisor?: string | null;
@@ -38,6 +41,7 @@ export type CreateStaffBody = {
   };
   professional_primary_details: {
     department_id?: number;
+    ward_id?: number;
     designation?: string;
     contract_id?: string;
     supervisor?: string;
@@ -63,7 +67,9 @@ export type UpdateStaffBody = Partial<{
     profile_picture: string;
   }>;
   professional_primary_details: Partial<{
-    department_id: number;
+    // Omit to leave unchanged; null clears the assignment.
+    department_id: number | null;
+    ward_id: number | null;
     designation: string;
     contract_id: string;
     supervisor: string;

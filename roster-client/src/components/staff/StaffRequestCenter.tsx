@@ -311,7 +311,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
   };
 
   const handleUpdateStatus = async (requestId: string, nextStatus: RequestStatus) => {
-    const saved = await reviewStaffRequest(Number(requestId), nextStatus === 'Approved' ? 'APPROVED' : 'REJECTED');
+    const saved = await reviewStaffRequest(requestId, nextStatus === 'Approved' ? 'APPROVED' : 'REJECTED');
     setRequests(previous => previous.map(request => request.id === requestId ? mapRequest(saved) : request));
     if (saved.metadata?.swap) setSuccessMessage(saved.status === 'APPROVED'
       ? 'Shift swap approved. Rostering for the affected pools has been queued.'
@@ -324,7 +324,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
 
   const handleDeleteRequest = async (requestId: string) => {
     try {
-      await deleteStaffRequest(Number(requestId));
+      await deleteStaffRequest(requestId);
       setRequests(previous => previous.filter(request => request.id !== requestId));
       setSuccessMessage('Request deleted.');
       onRequestsChanged?.();

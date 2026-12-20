@@ -54,6 +54,8 @@ export interface StaffMember {
   contractId: string;
   department?: string;
   departmentId?: number;
+  ward?: string;
+  wardId?: number;
   supervisor: string;
   status: StaffStatus;
   email: string;

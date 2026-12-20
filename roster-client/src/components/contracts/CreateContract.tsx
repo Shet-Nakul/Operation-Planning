@@ -24,6 +24,7 @@ import {
 } from '../../types/settings';
 import { ViewState, Contract } from './types';
 import StaticContractCreate from './StaticContractCreate';
+import AnnualEntitlements from './static-contract/AnnualEntitlements';
 import CatalogSelect from '../ui/CatalogSelect';
 import { AppStoreContext } from '../../context/AppStoreContext';
 import { createContract, createForbiddenPatternRecord, getContractById, getForbiddenPatternRecords, type ServerContract, updateContractById, updateForbiddenPatternRecord } from '../../lib/api';
@@ -31,6 +32,8 @@ import {
   fromSolverForbiddenPatterns,
   toSolverForbiddenPatterns,
 } from '../../lib/forbiddenPatterns';
+import { getCatalogLeaveTypes, type ServerLeaveType } from '../../services/api-catalogs';
+import { isNonNegativeInteger, readAnnualEntitlements } from '../../lib/leaveEntitlements';
 
 interface CreateContractProps {
   type: 'STATIC' | 'DYNAMIC';
@@ -139,8 +142,22 @@ export function CreateContract({
   }, []);
 
   // State for Entitlements
-  const [leaves, setLeaves] = useState(isDynamic ? 25 : 28);
-  const [credits, setCredits] = useState(12);
+  const [entitlements, setEntitlements] = useState<Record<string, number>>({});
+  const [leaveTypes, setLeaveTypes] = useState<ServerLeaveType[]>([]);
+
+  useEffect(() => {
+    if (!activeOrgId) return;
+    let cancelled = false;
+    getCatalogLeaveTypes(activeOrgId)
+      .then(rows => { if (!cancelled) setLeaveTypes(rows); })
+      .catch(reason => {
+        if (!cancelled) pushToast({
+          message: `Unable to load leave types: ${reason instanceof Error ? reason.message : 'Unknown error'}`,
+          variant: 'error',
+        });
+      });
+    return () => { cancelled = true; };
+  }, [activeOrgId, pushToast]);
 
   // State for Dynamic Rules
   const [weekendDefinition, setWeekendDefinition] = useState('Saturday/Sunday');
@@ -294,13 +311,7 @@ export function CreateContract({
 
         const cfg: any = server.configuration && typeof server.configuration === 'object' ? server.configuration : {};
 
-        const annualEntitlements: any =
-          cfg.annualEntitlements && typeof cfg.annualEntitlements === 'object' ? cfg.annualEntitlements : null;
-        const ent: any = cfg.entitlements && typeof cfg.entitlements === 'object' ? cfg.entitlements : {};
-        const yearlyLeaves = annualEntitlements?.yearlyEntitledLeaves ?? annualEntitlements?.yearlyLeaves;
-        const yearlyPref = annualEntitlements?.yearlyEntitledPreferredShifts ?? annualEntitlements?.preferredShiftsPerYear;
-        setLeaves(typeof yearlyLeaves === 'number' ? yearlyLeaves : typeof ent.leaves === 'number' ? ent.leaves : 25);
-        setCredits(typeof yearlyPref === 'number' ? yearlyPref : typeof ent.credits === 'number' ? ent.credits : 12);
+        setEntitlements(readAnnualEntitlements(server.configuration));
 
         const schedulingRules: any =
           cfg.schedulingRules && typeof cfg.schedulingRules === 'object' ? cfg.schedulingRules : null;
@@ -433,6 +444,14 @@ export function CreateContract({
       alert('Please enter a contract name.');
       return;
     }
+    const invalidEntitlement = Object.entries(entitlements).find(([, value]) => !isNonNegativeInteger(value));
+    if (invalidEntitlement) {
+      pushToast({
+        message: `Entitlement "${invalidEntitlement[0]}" must be a non-negative integer.`,
+        variant: 'error',
+      });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -443,10 +462,7 @@ export function CreateContract({
         status: loadedContract?.status ?? 'Active',
         staff_tags: staffTags,
         configuration: {
-          annualEntitlements: {
-            yearlyEntitledLeaves: leaves,
-            yearlyEntitledPreferredShifts: credits,
-          },
+          annualEntitlements: entitlements,
           schedulingRules: {
             complete_weekends: { mode: 'HARD', active: completeWeekends },
             identical_shift_types_during_weekend: { mode: 'HARD', active: identicalShifts },
@@ -519,8 +535,7 @@ export function CreateContract({
     contractId,
     contractName,
     staffTags,
-    leaves,
-    credits,
+    entitlements,
     completeWeekends,
     identicalShifts,
     noNightShiftBeforeFreeWeekend,
@@ -540,9 +555,8 @@ export function CreateContract({
     contractId,
     contractName,
     contractUnwantedPatterns,
-    credits,
     identicalShifts,
-    leaves,
+    entitlements,
     limitModes,
     limits,
     noFreeDayBeforeWorkingWeekend,
@@ -715,28 +729,11 @@ export function CreateContract({
           </div>
 
           {/* Entitlements */}
-          <div className="bg-white p-6 rounded-2xl border border-outline-variant/10 shadow-sm space-y-6">
-            <h2 className="text-xs font-bold text-primary uppercase tracking-widest flex items-center gap-2">
-              <Calendar size={16} />
-              Annual Entitlements
-            </h2>
-            <div className="space-y-4">
-              <EntitlementItem 
-                label="Yearly Entitled Leaves" 
-                value={leaves} 
-                unit="days" 
-                onIncrement={() => setLeaves(l => l + 1)}
-                onDecrement={() => setLeaves(l => Math.max(0, l - 1))}
-              />
-              <EntitlementItem 
-                label="Yearly Entitled Preferred Shifts" 
-                value={credits} 
-                unit="credits" 
-                onIncrement={() => setCredits(c => c + 1)}
-                onDecrement={() => setCredits(c => Math.max(0, c - 1))}
-              />
-            </div>
-          </div>
+          <AnnualEntitlements
+            entitlements={entitlements}
+            setEntitlements={setEntitlements}
+            leaveTypes={leaveTypes}
+          />
         </div>
 
         {/* Right Column: Rules & Constraints */}
@@ -985,31 +982,6 @@ export function CreateContract({
         </div>
       </div>
     </motion.div>
-  );
-}
-
-function EntitlementItem({ label, value, unit, onIncrement, onDecrement }: { label: string, value: number, unit: string, onIncrement: () => void, onDecrement: () => void }) {
-  return (
-    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-outline-variant/10">
-      <div>
-        <p className="text-[10px] font-bold text-slate-500 uppercase mb-1">{label}</p>
-        <p className="text-2xl font-black text-slate-900 tracking-tighter">{value} <span className="text-sm font-medium text-slate-400">{unit}</span></p>
-      </div>
-      <div className="flex flex-col gap-1">
-        <button 
-          onClick={onIncrement}
-          className="w-7 h-7 flex items-center justify-center bg-white rounded-lg shadow-sm text-primary hover:bg-primary hover:text-white transition-all"
-        >
-          <Plus size={14} />
-        </button>
-        <button 
-          onClick={onDecrement}
-          className="w-7 h-7 flex items-center justify-center bg-white rounded-lg shadow-sm text-primary hover:bg-primary hover:text-white transition-all"
-        >
-          <Minus size={14} />
-        </button>
-      </div>
-    </div>
   );
 }
 

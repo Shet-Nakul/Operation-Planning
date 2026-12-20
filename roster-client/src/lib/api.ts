@@ -5,4 +5,5 @@ export * from '../services/api-contracts';
 export * from '../services/api-staff';
 export * from '../services/api-pools';
 export * from '../services/api-catalogs';
+export * from '../services/api-attendance';
 export * from '../services/api-rosterings';

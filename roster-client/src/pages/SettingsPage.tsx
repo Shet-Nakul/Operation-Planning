@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CalendarDays, Pencil, Plus, RotateCcw, Save, Settings, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
-import { apiFetch, createForbiddenPatternRecord, getForbiddenPatternRecords, getOrgGlobalSettings, updateForbiddenPatternRecord, upsertOrgGlobalSettings, type ServerForbiddenPatternRecord } from '../lib/api';
+import { apiFetch, createForbiddenPatternRecord, getContracts, getForbiddenPatternRecords, getOrgGlobalSettings, updateForbiddenPatternRecord, upsertOrgGlobalSettings, type ServerContract, type ServerForbiddenPatternRecord } from '../lib/api';
 import { DEFAULT_FORBIDDEN_PATTERNS } from '../types/settings';
 import { toSolverForbiddenPatterns } from '../lib/forbiddenPatterns';
+import { contractUsageByKey, deriveLeaveEntitlementKey, deriveYearlyLeaveEntitlementKey, entitlementPeriodOf, entitlementUnit, unlinkedContractLeaveKeys, withEntitlementPeriod, type EntitlementPeriod } from '../lib/leaveEntitlements';
 
-type Catalog = 'shift' | 'leave_types' | 'departments' | 'skills' | 'specializations' | 'roles';
-type CatalogRow = { id: number; name: string; alias?: string; start_time?: string; end_time?: string; description?: string | null; status?: string | null };
+type Catalog = 'shift' | 'leave_types' | 'departments' | 'wards' | 'skills' | 'specializations' | 'roles';
+type CatalogRow = { id: number; name: string; alias?: string; start_time?: string; end_time?: string; description?: string | null; status?: string | null; entitlement_key?: string | null; effective_from?: string | null };
 const catalogs: { value: Catalog; label: string; description: string }[] = [
   { value: 'roles', label: 'Roles', description: 'Role labels used across staff rostering.' },
   { value: 'specializations', label: 'Specializations', description: 'Clinical specialties attached to staff.' },
   { value: 'skills', label: 'Skills', description: 'Capabilities and competencies available for assignments.' },
   { value: 'departments', label: 'Departments', description: 'Operational departments used by planning and reporting.' },
+  { value: 'wards', label: 'Wards', description: 'Wards staff can be assigned to, independent of departments and pools.' },
   { value: 'leave_types', label: 'Leave Types', description: 'Leave categories available for staff requests.' },
   { value: 'shift', label: 'Shifts', description: 'Named shift templates with hours and short codes.' },
 ];
-const empty = { name: '', alias: '', start_time: '', end_time: '', description: '', status: 'ACTIVE' };
+const empty = { name: '', alias: '', start_time: '', end_time: '', description: '', status: 'ACTIVE', entitlement_key: '', entitlement_period: 'yearly' as EntitlementPeriod, entitlement_source: 'new' as 'new' | 'existing', existing_key: '', effective_from: '' };
+// "existing" links to a key already on contracts. Otherwise new leave types derive their key from the name,
+// and existing ones keep their key and only swap the period prefix.
+function leaveTypeKeyFor(form: typeof empty, editing: boolean): string | null {
+  if (form.entitlement_source === 'existing') return form.existing_key || null;
+  return editing && form.entitlement_key
+    ? withEntitlementPeriod(form.entitlement_key, form.entitlement_period)
+    : deriveLeaveEntitlementKey(form.name, form.entitlement_period);
+}
 const input = 'w-full min-w-0 bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 rounded-t-xl px-4 py-3 text-sm font-bold normal-case tracking-normal outline-none';
 const editInput = 'w-full min-w-0 bg-white border border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold normal-case tracking-normal outline-none focus:ring-2 focus:ring-primary/20';
 const fieldLabel = 'block space-y-1.5 text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider';
@@ -49,6 +59,17 @@ export default function SettingsPage() {
     } finally { if (sequence === catalogSequence.current) setLoading(false); }
   }, [catalog, activeOrgId]);
   useEffect(() => { void loadCatalog(); return () => { catalogSequence.current += 1; }; }, [loadCatalog]);
+  const [contracts, setContracts] = useState<ServerContract[]>([]);
+  const [contractsError, setContractsError] = useState('');
+  useEffect(() => {
+    if (catalog !== 'leave_types') return;
+    let cancelled = false;
+    setContractsError('');
+    getContracts({ orgId: activeOrgId })
+      .then(result => { if (!cancelled) setContracts(Array.isArray(result) ? result : []); })
+      .catch(reason => { if (!cancelled) { setContracts([]); setContractsError(reason instanceof Error ? reason.message : 'Unable to load contracts'); } });
+    return () => { cancelled = true; };
+  }, [catalog, activeOrgId]);
   useEffect(() => {
     let cancelled = false;
     setRulesLoaded(false);
@@ -76,11 +97,25 @@ export default function SettingsPage() {
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!form.name.trim() || (catalog === 'shift' && (!form.alias.trim() || !form.start_time || !form.end_time))) return;
+    const leaveTypeKey = catalog === 'leave_types' ? leaveTypeKeyFor(form, editId !== null) : null;
+    if (catalog === 'leave_types' && !leaveTypeKey) {
+      setError(form.entitlement_source === 'existing'
+        ? 'Select the contract entitlement to link this leave type to.'
+        : 'The name must contain letters or digits so an entitlement key can be generated.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const body = catalog === 'shift'
         ? { name: form.name.trim(), alias: form.alias.trim(), start_time: form.start_time, end_time: form.end_time, description: form.description }
-        : { name: form.name.trim(), ...(catalog !== 'roles' ? { description: form.description } : {}) };
+        : catalog === 'leave_types'
+          ? {
+              name: form.name.trim(),
+              description: form.description,
+              ...(editId === null || leaveTypeKey !== form.entitlement_key ? { entitlement_key: leaveTypeKey! } : {}),
+              ...(form.effective_from ? { effective_from: form.effective_from } : {}),
+            }
+          : { name: form.name.trim(), ...(catalog !== 'roles' ? { description: form.description } : {}) };
       await apiFetch(`/api/catalogs/${catalog}${editId === null ? '' : `/${editId}`}`, {
         method: editId === null ? 'POST' : 'PUT',
         body: JSON.stringify(editId === null ? { ...body, organization_id: activeOrgId } : { ...body, status: form.status }),
@@ -119,8 +154,13 @@ export default function SettingsPage() {
     { id: 'horizon' as const, label: 'Roster Planning', description: 'Organization-wide rostering defaults.', icon: CalendarDays },
   ];
   const currentCatalog = catalogs.find(item => item.value === catalog)!;
+  const contractUsage = contractUsageByKey(contracts);
   const enabledPatternCount = patterns.filter(pattern => Boolean(pattern.active ?? pattern.enabled ?? true)).length;
-  const catalogForm = (editing: boolean) => <form onSubmit={save} className={editing ? 'space-y-3' : catalog === 'shift' ? 'bg-white rounded-2xl p-6 space-y-4 border border-slate-100 shadow-sm' : 'space-y-3'}>
+  const catalogForm = (editing: boolean) => {
+    const generatedLeaveKey = leaveTypeKeyFor(form, editing);
+    const linkableKeys = unlinkedContractLeaveKeys(contracts, rows);
+    const setSource = (source: 'new' | 'existing') => setForm({ ...form, entitlement_source: source, existing_key: '' });
+    return <form onSubmit={save} className={editing ? 'space-y-3' : catalog === 'shift' ? 'bg-white rounded-2xl p-6 space-y-4 border border-slate-100 shadow-sm' : 'space-y-3'}>
     {catalog === 'shift' && !editing && <h5 className="text-sm font-bold text-primary uppercase tracking-wider">Create Shift</h5>}
     <div className={`grid grid-cols-1 gap-3 ${catalog === 'shift' ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
       <label className={fieldLabel}>Name<input required className={editing ? editInput : input} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
@@ -129,6 +169,18 @@ export default function SettingsPage() {
         <label className={fieldLabel}>Start<input required type="time" className={editing ? editInput : input} value={form.start_time} onChange={event => setForm({ ...form, start_time: event.target.value })} /></label>
         <label className={fieldLabel}>End<input required type="time" className={editing ? editInput : input} value={form.end_time} onChange={event => setForm({ ...form, end_time: event.target.value })} /></label>
         <label className={`${fieldLabel} md:col-span-2`}>Description (optional)<textarea rows={3} className={`${editing ? editInput : input} resize-none`} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>
+      </> : catalog === 'leave_types' ? <>
+        <div className={`${fieldLabel} md:col-span-3`}>Entitlement
+          <div className="flex flex-wrap gap-4 normal-case tracking-normal text-xs font-bold text-slate-700">
+            <label className="inline-flex items-center gap-2"><input type="radio" name={`entitlement-source-${editing ? 'edit' : 'new'}`} checked={form.entitlement_source === 'new'} onChange={() => setSource('new')} />{editing ? 'Keep this leave type\u2019s entitlement' : 'New entitlement'}</label>
+            <label className="inline-flex items-center gap-2"><input type="radio" name={`entitlement-source-${editing ? 'edit' : 'new'}`} checked={form.entitlement_source === 'existing'} onChange={() => setSource('existing')} />Link to existing contract entitlement</label>
+          </div>
+        </div>
+        {form.entitlement_source === 'new'
+          ? <label className={fieldLabel}>Entitlement Period<select className={editing ? editInput : input} value={form.entitlement_period} onChange={event => setForm({ ...form, entitlement_period: event.target.value as EntitlementPeriod })}><option value="yearly">Yearly</option><option value="monthly">Monthly</option></select><span className="normal-case tracking-normal text-[11px] font-medium text-slate-500">Entitlement key: <span className="font-mono text-slate-700 break-all">{generatedLeaveKey || 'Enter a name to generate a key'}</span>{editing && <span className="block">The key stays the same when you rename this leave type.</span>}</span></label>
+          : <label className={fieldLabel}>Contract Entitlement<select className={editing ? editInput : input} value={form.existing_key} onChange={event => setForm({ ...form, existing_key: event.target.value })}><option value="">{linkableKeys.length ? 'Select an entitlement...' : 'No unlinked contract entitlements'}</option>{linkableKeys.map(item => <option key={item.key} value={item.key}>{item.key} ({entitlementUnit(item.key)}, {item.contracts} contract{item.contracts === 1 ? '' : 's'})</option>)}</select><span className="normal-case tracking-normal text-[11px] font-medium text-slate-500">Requests for this leave type will deduct from the balance staff already hold under this key.{contractsError && <span className="block text-red-700">Unable to load contracts: {contractsError}</span>}</span></label>}
+        <label className={fieldLabel}>Effective From<input type="date" className={editing ? editInput : input} value={form.effective_from} onChange={event => setForm({ ...form, effective_from: event.target.value })} /></label>
+        <label className={`${fieldLabel} md:col-span-3`}>Description (optional)<input className={editing ? editInput : input} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>
       </> : catalog !== 'roles' && <label className={`${fieldLabel} md:col-span-2`}>Description (optional)<input className={editing ? editInput : input} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>}
       {editing && <label className={`${fieldLabel} ${catalog === 'shift' ? 'md:col-span-2' : 'md:col-span-3'}`}>Status<select className={editInput} value={form.status} onChange={event => setForm({ ...form, status: event.target.value })}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label>}
     </div>
@@ -137,6 +189,7 @@ export default function SettingsPage() {
       {editing && <button type="button" disabled={busy} className="inline-flex items-center justify-center gap-2 bg-slate-200 text-slate-700 px-4 py-3 rounded-2xl text-sm font-black hover:bg-slate-300 disabled:opacity-60" onClick={() => { setEditId(null); setForm(empty); }}><X size={16} />Cancel</button>}
     </div>
   </form>;
+  };
   return <div className="max-w-7xl mx-auto space-y-6">
     <header className="rounded-[2rem] border border-slate-200 bg-white shadow-sm p-6 lg:p-8">
       <div className="flex items-center gap-2 text-slate-400 text-xs font-bold uppercase tracking-widest mb-3"><Settings size={14} />System Administration</div>
@@ -177,9 +230,9 @@ export default function SettingsPage() {
             {loading ? <p role="status" className="text-sm text-slate-500">Loading catalog...</p> : <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {rows.map(row => <div key={row.id} className={`p-4 rounded-2xl bg-slate-50 border border-slate-100 overflow-hidden ${(row.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'opacity-70 grayscale' : ''}`}>
                 {editId === row.id ? catalogForm(true) : <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0"><p className="font-black text-slate-900 break-words">{row.name} {catalog === 'shift' && <span className="text-xs font-mono text-slate-500">({row.alias})</span>}</p>{catalog === 'shift' && <p className="text-xs font-mono text-slate-500">{row.start_time}–{row.end_time}</p>}{row.description && <p className="text-xs text-slate-500 font-medium mt-1 break-words">{row.description}</p>}</div>
+                  <div className="min-w-0"><p className="font-black text-slate-900 break-words">{row.name} {catalog === 'shift' && <span className="text-xs font-mono text-slate-500">({row.alias})</span>}</p>{catalog === 'shift' && <p className="text-xs font-mono text-slate-500">{row.start_time}–{row.end_time}</p>}{catalog === 'leave_types' && <><p className="text-xs text-slate-500 mt-1"><span className="mr-2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase text-blue-700">{entitlementPeriodOf(row.entitlement_key) === 'monthly' ? 'Monthly' : 'Yearly'}</span><span className="font-mono break-words">{row.entitlement_key || deriveYearlyLeaveEntitlementKey(row.name) || 'No entitlement key'}</span></p>{(() => { const used = row.entitlement_key ? contractUsage.get(row.entitlement_key) ?? 0 : 0; return used ? <p className="text-xs text-slate-500 font-medium mt-1">On {used} contract{used === 1 ? '' : 's'}</p> : <p className="text-xs text-amber-700 font-bold mt-1">Not on any contract — approved requests won't deduct</p>; })()}{row.effective_from && <p className="text-xs text-slate-500 font-medium mt-1">Effective from {String(row.effective_from).slice(0, 10)}</p>}</>}{row.description && <p className="text-xs text-slate-500 font-medium mt-1 break-words">{row.description}</p>}</div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button type="button" disabled={busy} title={`Edit ${row.name}`} aria-label={`Edit ${row.name}`} className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50 disabled:opacity-60" onClick={() => { setEditId(row.id); setForm({ name: row.name, alias: row.alias || '', start_time: row.start_time || '', end_time: row.end_time || '', description: row.description || '', status: (row.status || 'ACTIVE').toUpperCase() }); }}><Pencil size={16} /></button>
+                    <button type="button" disabled={busy} title={`Edit ${row.name}`} aria-label={`Edit ${row.name}`} className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50 disabled:opacity-60" onClick={() => { setEditId(row.id); setForm({ name: row.name, alias: row.alias || '', start_time: row.start_time || '', end_time: row.end_time || '', description: row.description || '', status: (row.status || 'ACTIVE').toUpperCase(), entitlement_key: row.entitlement_key || '', entitlement_period: entitlementPeriodOf(row.entitlement_key) ?? 'yearly', entitlement_source: 'new', existing_key: '', effective_from: row.effective_from ? String(row.effective_from).slice(0, 10) : '' }); }}><Pencil size={16} /></button>
                     <button type="button" disabled={busy} title={`Delete ${row.name}`} aria-label={`Delete ${row.name}`} className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-error hover:bg-error-container disabled:opacity-60" onClick={() => void remove(row)}><Trash2 size={16} /></button>
                   </div>
                 </div>}

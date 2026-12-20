@@ -32,8 +32,9 @@ import {
 } from 'lucide-react';
 import CatalogSelect from '../ui/CatalogSelect';
 import type { StaffMember } from './types';
-import { canDeleteStaffRequest, createStaffRequest, deleteStaffRequest, getStaffRequests, getRequestCatalogs, reviewStaffRequest, staffRequestStage, type StaffRequest } from '../../services/api-staff-requests';
-import { readAuthSession } from '../../services/api-core';
+import { canDeleteStaffRequest, createStaffRequest, deleteStaffRequest, getStaffRequests, getRequestCatalogs, reviewStaffRequest, staffRequestStage, type EntitlementDeduction, type StaffRequest } from '../../services/api-staff-requests';
+import { inclusiveCalendarDays } from '../../lib/leaveEntitlements';
+import { ApiError, readAuthSession } from '../../services/api-core';
 import { getAllRosterings, mergeEmployeeRosterings, getUpcomingEmployeeShifts, type ServerEmployeeRosteringByDate, type ServerRosteringRow } from '../../services/api-rosterings';
 import { AppStoreContext } from '../../context/AppStoreContext';
 import { getCatalogShifts, getPoolDemand, getPools, getStaff } from '../../lib/api';
@@ -75,6 +76,8 @@ interface LeaveRequest {
   canReview?: boolean;
   canDelete?: boolean;
   approvalStage?: string;
+  leaveTypeKey?: string;
+  entitlementDeduction?: EntitlementDeduction | null;
 }
 
 interface Colleague {
@@ -95,6 +98,7 @@ interface DashboardPendingRequest {
   progress?: { current: number; total: number };
   details?: string;
   canDelete?: boolean;
+  entitlementDeduction?: EntitlementDeduction | null;
 }
 
 const CALENDAR_SHIFTS_MAY_2024 = [
@@ -125,6 +129,17 @@ interface StaffRequestCenterProps {
 }
 
 type SubTab = 'dashboard' | 'leave' | 'shift-swap';
+
+function formatEntitlementSuccess(request: StaffRequest): string {
+  const deduction = request.metadata?.entitlement_deduction as EntitlementDeduction | undefined;
+  if (!deduction) return 'Leave request approved.';
+  if (deduction.applied) {
+    return `Leave approved: ${deduction.days} ${deduction.days === 1 ? 'day' : 'days'} deducted from ${deduction.key}. Balance: ${deduction.before} → ${deduction.after}.`;
+  }
+  return 'reason' in deduction
+    ? `Leave approved. No entitlement deduction applied (${deduction.reason}).`
+    : 'Leave approved.';
+}
 
 export default function StaffRequestCenter({ member, onRequestsChanged, view = 'all' }: StaffRequestCenterProps) {
   const [subTab, setSubTab] = useState<SubTab>('dashboard');
@@ -187,6 +202,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
       targetColleague: swapMeta ? swapMeta.target_colleague_name : undefined,
       originalShift: swapMeta ? swapMeta.own_shift : undefined,
       targetShift: swapMeta ? swapMeta.preferred_shift : undefined,
+      entitlementDeduction: request.metadata?.entitlement_deduction ?? null,
     };
   };
 
@@ -223,6 +239,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     id: request.id, title: request.type.toUpperCase(), subtitle: `${request.startDate} - ${request.endDate}`,
     badgeText: request.approvalStage || request.status, badgeType: request.status === 'Approved' ? 'approved' : request.status === 'Rejected' ? 'rejected' : 'review',
     canDelete: request.canDelete,
+    entitlementDeduction: request.entitlementDeduction,
   }));
 
   const effectiveRoster = { ...roster };
@@ -258,9 +275,14 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
 
   const handleSubmitLeaveRequest = async (newReq: Partial<LeaveRequest>) => {
     if (newReq.status === 'Draft' || newReq.targetColleague) throw new Error('Use a leave or shift-off request for supervisor review. Shift swaps require a separate workflow.');
+    const leaveCatalog = newReq.category === 'leave'
+      ? await getRequestCatalogs()
+      : null;
+    const leaveTypeKey = newReq.leaveTypeKey
+      || leaveCatalog?.leaveTypes.find(option => option.name === newReq.type)?.entitlement_key;
     const saved = await createStaffRequest({
       staff_id: member.employeeId.replace(/^#/, ''), request_category: newReq.category === 'shift' ? 'SHIFT' : 'LEAVE',
-      leave_type_name: newReq.category === 'shift' ? undefined : newReq.type,
+      leave_type_key: newReq.category === 'shift' ? undefined : leaveTypeKey ?? undefined,
       shift: newReq.category === 'shift' ? newReq.type : undefined,
       start_date: newReq.startDate || '', end_date: newReq.endDate || '', reason: newReq.notes || '',
     });
@@ -289,19 +311,27 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
   };
 
   const handleUpdateStatus = async (requestId: string, nextStatus: RequestStatus) => {
-    const saved = await reviewStaffRequest(Number(requestId), nextStatus === 'Approved' ? 'APPROVED' : 'REJECTED');
+    const saved = await reviewStaffRequest(requestId, nextStatus === 'Approved' ? 'APPROVED' : 'REJECTED');
     setRequests(previous => previous.map(request => request.id === requestId ? mapRequest(saved) : request));
     if (saved.metadata?.swap) setSuccessMessage(saved.status === 'APPROVED'
       ? 'Shift swap approved. Rostering for the affected pools has been queued.'
       : saved.status === 'PENDING' ? 'Shift swap forwarded to hospital admin for final approval.' : 'Shift swap rejected.');
+    if (!saved.metadata?.swap && saved.status === 'APPROVED') {
+      setSuccessMessage(formatEntitlementSuccess(saved));
+    }
     onRequestsChanged?.();
   };
 
   const handleDeleteRequest = async (requestId: string) => {
-    await deleteStaffRequest(Number(requestId));
-    setRequests(previous => previous.filter(request => request.id !== requestId));
-    setSuccessMessage('Request deleted.');
-    onRequestsChanged?.();
+    try {
+      await deleteStaffRequest(requestId);
+      setRequests(previous => previous.filter(request => request.id !== requestId));
+      setSuccessMessage('Request deleted.');
+      onRequestsChanged?.();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) throw new Error(error.message);
+      throw error;
+    }
   };
 
   const navigateTo = (tabId: string) => {
@@ -379,6 +409,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
         <AvailabilityLeaveView
           requestHistory={requests.filter(request => request.staffName === member.name)}
           pools={member.pools}
+          availableEntitlements={member.availableEntitlements}
           onSubmitLeaveRequest={handleSubmitLeaveRequest}
           onNavigateToTab={navigateTo}
         />
@@ -685,6 +716,16 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                       <td className="p-4 text-left">
                         <p className="text-xs font-bold text-slate-800">{req.startDate === req.endDate ? req.startDate : `${req.startDate} — ${req.endDate}`}</p>
                         <p className="text-[10px] text-slate-500 max-w-[200px] truncate" title={req.notes}>{req.notes}</p>
+                        {req.status === 'Approved' && req.entitlementDeduction?.applied && (
+                          <p className="mt-1 text-[10px] font-bold text-emerald-700">
+                            {req.entitlementDeduction.days} {req.entitlementDeduction.days === 1 ? 'day' : 'days'} deducted · {req.entitlementDeduction.key}: {req.entitlementDeduction.before} → {req.entitlementDeduction.after}
+                          </p>
+                        )}
+                        {req.status === 'Approved' && req.entitlementDeduction && !req.entitlementDeduction.applied && 'reason' in req.entitlementDeduction && (
+                          <p className="mt-1 text-[10px] font-semibold text-slate-500">
+                            No entitlement deduction ({req.entitlementDeduction.reason})
+                          </p>
+                        )}
                       </td>
                       <td className="p-4">
                         <span className={`text-[9px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
@@ -760,6 +801,11 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                     </div>
                   )}
                   {req.details && <p className="text-[10px] italic text-slate-400 font-medium">{req.details}</p>}
+                  {req.badgeType === 'approved' && req.entitlementDeduction?.applied && (
+                    <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-700">
+                      {req.entitlementDeduction.days} {req.entitlementDeduction.days === 1 ? 'day' : 'days'} · {req.entitlementDeduction.key}: {req.entitlementDeduction.before} → {req.entitlementDeduction.after}
+                    </p>
+                  )}
                   {req.canDelete && deleteButton(req.id, req.title.toLowerCase(), 'mt-2 w-full')}
                   {view !== 'requests' && req.badgeType === 'draft' && (
                     <button onClick={onSelectSwapDraft} className="mt-2 w-full inline-flex items-center justify-center gap-1.5 bg-slate-50 hover:bg-amber-100 hover:text-amber-800 transition-soft text-slate-600 px-3 py-2 rounded-xl text-xs font-bold">
@@ -953,19 +999,23 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
 interface AvailabilityLeaveProps {
   requestHistory: LeaveRequest[];
   pools: string[];
+  availableEntitlements?: Record<string, number> | null;
   onSubmitLeaveRequest: (req: Partial<LeaveRequest>) => void | Promise<void>;
   onNavigateToTab: (tabId: string) => void;
 }
 
-function AvailabilityLeaveView({ requestHistory, pools, onSubmitLeaveRequest, onNavigateToTab }: AvailabilityLeaveProps) {
+function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, onSubmitLeaveRequest, onNavigateToTab }: AvailabilityLeaveProps) {
   const [category, setCategory] = useState<'leave' | 'shift'>('leave');
   const [requestType, setRequestType] = useState('');
-  const [catalogs, setCatalogs] = useState<{ leaveTypes: Array<{ name: string }>; shifts: Array<{ name: string; alias?: string }> }>({ leaveTypes: [], shifts: [] });
+  const [catalogs, setCatalogs] = useState<{ leaveTypes: Array<{ name: string; entitlement_key?: string | null }>; shifts: Array<{ name: string; alias?: string }> }>({ leaveTypes: [], shifts: [] });
   const [catalogLoading, setCatalogLoading] = useState(true);
   useEffect(() => {
     let cancelled = false;
     getRequestCatalogs().then(result => {
-      if (!cancelled) { setCatalogs(result); setRequestType(result.leaveTypes[0]?.name || ''); }
+      if (!cancelled) {
+        setCatalogs(result);
+        setRequestType(result.leaveTypes[0]?.entitlement_key || result.leaveTypes[0]?.name || '');
+      }
     }).catch(error => { if (!cancelled) setSubmitMessage(error.message); })
       .finally(() => { if (!cancelled) setCatalogLoading(false); });
     return () => { cancelled = true; };
@@ -1001,7 +1051,7 @@ function AvailabilityLeaveView({ requestHistory, pools, onSubmitLeaveRequest, on
     });
   }, [poolShiftKeys, poolIdsKey, catalogs.shifts]);
   const requestOptions = category === 'leave'
-    ? catalogs.leaveTypes.map(option => ({ value: option.name, label: option.name }))
+    ? catalogs.leaveTypes.map(option => ({ value: option.entitlement_key || option.name, label: option.name }))
     : [{ value: 'O', label: 'Shift Off' }, ...allowedShifts.filter(option => option.alias !== 'O').map(option => ({ value: option.alias!, label: option.name }))];
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -1011,6 +1061,15 @@ function AvailabilityLeaveView({ requestHistory, pools, onSubmitLeaveRequest, on
   const [showCoverageCheck, setShowCoverageCheck] = useState(false);
   const approvedLeaveDays = requestHistory.filter(request => request.category === 'leave' && request.status === 'Approved').reduce((total, request) => total + Math.round((Date.parse(request.endDate) - Date.parse(request.startDate)) / 86400000) + 1, 0);
   const pendingShifts = requestHistory.filter(request => request.category === 'shift' && request.status === 'Pending').length;
+  const selectedLeaveType = category === 'leave'
+    ? catalogs.leaveTypes.find(option => (option.entitlement_key || option.name) === requestType)
+    : undefined;
+  const selectedLeaveKey = selectedLeaveType?.entitlement_key
+    || (selectedLeaveType ? undefined : requestType);
+  const applicableBalance = selectedLeaveKey && typeof availableEntitlements?.[selectedLeaveKey] === 'number'
+    ? availableEntitlements[selectedLeaveKey]
+    : null;
+  const calendarDayEstimate = inclusiveCalendarDays(startDate, endDate);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1027,7 +1086,15 @@ function AvailabilityLeaveView({ requestHistory, pools, onSubmitLeaveRequest, on
     setIsSubmitting(true);
     setSubmitMessage('Submitting request...');
     try {
-      await onSubmitLeaveRequest({ category, type: requestType, startDate, endDate, notes, status: 'Pending' });
+      await onSubmitLeaveRequest({
+        category,
+        type: category === 'leave' ? (selectedLeaveType?.name || requestType) : requestType,
+        leaveTypeKey: category === 'leave' ? selectedLeaveKey : undefined,
+        startDate,
+        endDate,
+        notes,
+        status: 'Pending',
+      });
       setSubmitMessage('Absence logged! Forwarded to supervisor approvals.');
       setStartDate(''); setEndDate(''); setNotes('');
       onNavigateToTab('dashboard');
@@ -1060,7 +1127,7 @@ function AvailabilityLeaveView({ requestHistory, pools, onSubmitLeaveRequest, on
                   <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Request Category</label>
                   <CatalogSelect
                     value={category}
-                    onChange={(value) => { setCategory(value as 'leave' | 'shift'); setRequestType(value === 'shift' ? 'O' : catalogs.leaveTypes[0]?.name || ''); }}
+                    onChange={(value) => { setCategory(value as 'leave' | 'shift'); setRequestType(value === 'shift' ? 'O' : (catalogs.leaveTypes[0]?.entitlement_key || catalogs.leaveTypes[0]?.name || '')); }}
                     options={REQUEST_CATEGORY_OPTIONS}
                   />
                 </div>
@@ -1085,6 +1152,21 @@ function AvailabilityLeaveView({ requestHistory, pools, onSubmitLeaveRequest, on
                     className="w-full bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 text-slate-900 font-medium px-4 py-3 rounded-t-xl transition-all outline-none" />
                 </div>
               </div>
+              {category === 'leave' && (selectedLeaveKey || calendarDayEstimate > 0) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label="Leave request estimate">
+                  {selectedLeaveKey && <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-blue-500">Applicable Balance</p>
+                    <p className="mt-1 text-sm font-extrabold text-blue-900">
+                      {applicableBalance === null ? 'No balance' : `${applicableBalance} days`}
+                    </p>
+                    {applicableBalance === null && <p className="mt-1 text-[11px] font-medium text-blue-800">This leave type isn't on your contract, so approval won't deduct any balance.</p>}
+                  </div>}
+                  {calendarDayEstimate > 0 && <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Calendar-Day Estimate</p>
+                    <p className="mt-1 text-sm font-extrabold text-slate-900">{calendarDayEstimate} {calendarDayEstimate === 1 ? 'day' : 'days'} (inclusive)</p>
+                  </div>}
+                </div>
+              )}
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Notes & Justification</label>
                 <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)}

@@ -7,6 +7,7 @@ import { AppStoreContext } from "../../context/AppStoreContext";
 import { PROFESSIONAL_TITLES } from "./constants";
 import CatalogSelect from "../ui/CatalogSelect";
 import { createStaff, getCatalogDepartments, getCatalogShifts, getPools, type ServerDepartment, type ServerPoolListItem, type ServerShift } from "../../lib/api";
+import { activeCatalogOptions } from "../../lib/staffAssignments";
 
 interface CreateProfileProps {
   onAdd: (member: StaffMember) => void;
@@ -46,6 +47,7 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
   const departmentNameById = useMemo(() => {
     return new Map(departments.map((d) => [Number((d as any).id), String((d as any).name ?? '')]));
   }, [departments]);
+  const wardOptions = useMemo(() => activeCatalogOptions(store.settings?.catalogs?.wards ?? []), [store.settings?.catalogs?.wards]);
   const staffTypeOptions = useMemo(() => {
     const rows = store.settings?.catalogs?.staffTags ?? [];
     const names = rows
@@ -79,6 +81,7 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
           skills: current?.skills ?? [],
           resourceTypes: current?.resourceTypes ?? [],
           departments: list,
+          wards: current?.wards ?? [],
           shifts: current?.shifts ?? [],
         };
         updateSettings({ catalogs: nextCatalogs } as any);
@@ -117,6 +120,7 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
           skills: current?.skills ?? [],
           resourceTypes: current?.resourceTypes ?? [],
           departments: current?.departments ?? [],
+          wards: current?.wards ?? [],
           shifts: list,
         };
         updateSettings({ catalogs: nextCatalogs } as any);
@@ -138,6 +142,7 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
     title: "",
     supervisor: "",
     departmentId: "",
+    wardId: "",
     specialization: [] as string[],
     contractId: "",
     effortRoles: [
@@ -432,6 +437,7 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
         },
         professional_primary_details: {
           department_id: formData.departmentId ? Number(formData.departmentId) : undefined,
+          ward_id: formData.wardId ? Number(formData.wardId) : undefined,
           designation: formData.title || "Clinical Staff",
           contract_id: formData.contractId,
           supervisor: formData.supervisor || "Hospital Admin",
@@ -468,6 +474,8 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
         contractId: created.contract_id || formData.contractId,
         departmentId: typeof deptId === 'number' ? deptId : undefined,
         department: deptName || undefined,
+        wardId: typeof created.ward_id === 'number' ? created.ward_id : undefined,
+        ward: created.ward || undefined,
         supervisor: created.supervisor || formData.supervisor || "Hospital Admin",
         status: "Active",
         email: created.email || formData.email,
@@ -674,6 +682,18 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
                 {departmentsLoading && (
                   <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Loading departments…</div>
                 )}
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Ward</label>
+                <CatalogSelect
+                  value={formData.wardId}
+                  onChange={(value) => setFormData((prev) => ({ ...prev, wardId: value }))}
+                  options={wardOptions}
+                  placeholder="Select Ward..."
+                  emptyLabel="No active wards in catalog"
+                  allowClear
+                  clearLabel="No ward"
+                />
               </div>
               <div className="space-y-1.5 md:col-span-2">
                 <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Primary Supervisor</label>

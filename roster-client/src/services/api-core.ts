@@ -54,6 +54,16 @@ export type ApiErrorShape = {
   message?: string;
 };
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export type ApiSuccessEnvelope<T> = {
   success: true;
   data: T;
@@ -330,7 +340,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   if (!res.ok) {
     const err = (body ?? {}) as ApiErrorShape;
     const msg = err.error || err.message || bodyText || `Request failed (${res.status})`;
-    throw new Error(msg);
+    throw new ApiError(msg, res.status);
   }
 
   const expectsJson = path.startsWith('/api/') || path.startsWith('/auth/');

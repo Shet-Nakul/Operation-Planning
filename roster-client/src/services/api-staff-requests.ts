@@ -2,12 +2,14 @@ import { apiFetch } from './api-core';
 import type { ServerStaff } from './api-staff';
 
 export type StaffRequest = {
-  id: number;
+  /** Server-generated UUID. Treat as opaque: never parse it as a number or sort by it. */
+  id: string;
   staff_id: string;
   staff_name: string;
   staff_department?: string;
   staff_designation?: string;
   request_category: 'LEAVE' | 'SHIFT';
+  leave_type_key: string | null;
   leave_type_name: string | null;
   shift: string | null;
   start_date: string;
@@ -16,10 +18,24 @@ export type StaffRequest = {
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   can_review: boolean;
   created_at: string;
-  metadata?: Record<string, any> | null;
+  metadata?: StaffRequestMetadata | null;
 };
 
-export type RequestCatalogOption = { name: string; alias?: string; status?: string };
+export type EntitlementDeduction =
+  | { applied: true; key: string; days: number; before: number; after: number }
+  | { applied: false; key: string | null; days: number; reason: 'not-tracked' | 'not-applicable' };
+
+export type StaffRequestMetadata = Record<string, any> & {
+  entitlement_deduction?: EntitlementDeduction;
+};
+
+export type RequestCatalogOption = {
+  name: string;
+  alias?: string;
+  status?: string;
+  entitlement_key?: string | null;
+  effective_from?: string | null;
+};
 
 export function getStaffRequests(staffId?: string) {
   return apiFetch<StaffRequest[]>(`/api/staff-requests${staffId ? `?staffId=${encodeURIComponent(staffId)}` : ''}`);
@@ -28,7 +44,7 @@ export function getStaffRequests(staffId?: string) {
 export function createStaffRequest(body: {
   staff_id: string;
   request_category: 'LEAVE' | 'SHIFT';
-  leave_type_name?: string;
+  leave_type_key?: string;
   shift?: string;
   start_date: string;
   end_date: string;
@@ -38,8 +54,8 @@ export function createStaffRequest(body: {
   return apiFetch<StaffRequest>('/api/staff-requests', { method: 'POST', body: JSON.stringify(body) }).then(notifyRequestsChanged);
 }
 
-export function reviewStaffRequest(id: number, status: 'APPROVED' | 'REJECTED') {
-  return apiFetch<StaffRequest>(`/api/staff-requests/${id}`, { method: 'PUT', body: JSON.stringify({ status }) }).then(notifyRequestsChanged);
+export function reviewStaffRequest(id: string, status: 'APPROVED' | 'REJECTED') {
+  return apiFetch<StaffRequest>(`/api/staff-requests/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) }).then(notifyRequestsChanged);
 }
 
 // The server only lets the original requester delete a request while it is still PENDING.
@@ -47,8 +63,8 @@ export function canDeleteStaffRequest(request: StaffRequest, userId: number | nu
   return request.status === 'PENDING' && userId != null && request.metadata?.requested_by === userId;
 }
 
-export async function deleteStaffRequest(id: number) {
-  await apiFetch<void>(`/api/staff-requests/${id}`, { method: 'DELETE' });
+export async function deleteStaffRequest(id: string) {
+  await apiFetch<void>(`/api/staff-requests/${encodeURIComponent(id)}`, { method: 'DELETE' });
   window.dispatchEvent(new Event('staff-requests-changed'));
 }
 

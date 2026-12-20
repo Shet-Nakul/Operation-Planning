@@ -4,11 +4,15 @@ import { ChevronRight, Stethoscope, Edit3, Share2, History, RotateCcw, X, Plus, 
 import { StaffMember, ScheduleBlock, type EffortRole, formatEffortRoleLabel, normalizeScheduleRoleName } from "./types";
 import { cn } from "../../lib/utils";
 import { AppStoreContext } from "../../context/AppStoreContext";
-import { getContracts, getPools } from "../../lib/api";
+import { getContracts, getPools, getStaff, type ServerStaff } from "../../lib/api";
+import { getCatalogLeaveTypes, type ServerLeaveType } from "../../services/api-catalogs";
+import { entitlementLabel, isPreferredShiftsKey, isRequestableEntitlement } from "../../lib/leaveEntitlements";
 import { getAllRosterings, mergeEmployeeRosterings, type ServerEmployeeRosteringByDate } from "../../services/api-rosterings";
 import StaffRequestCenter from "./StaffRequestCenter";
 import EmployeeCalendar from "./EmployeeCalendar";
 import { getStaffRequests, type StaffRequest } from '../../services/api-staff-requests';
+import CatalogSelect from "../ui/CatalogSelect";
+import { activeCatalogOptions } from "../../lib/staffAssignments";
 
 interface ProfileDetailProps {
   member: StaffMember;
@@ -45,6 +49,31 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
   }, [member.employeeId, requestsRefresh, viewMode]);
   const approvedRequests = staffRequests.filter(request => request.status === 'APPROVED');
   const [contractTypeById, setContractTypeById] = useState<Record<string, 'STATIC' | 'DYNAMIC'>>({});
+  const [serverStaff, setServerStaff] = useState<ServerStaff | null>(null);
+  const [leaveTypes, setLeaveTypes] = useState<ServerLeaveType[]>([]);
+  const [balanceRefreshing, setBalanceRefreshing] = useState(false);
+
+  const refreshBalances = async () => {
+    setBalanceRefreshing(true);
+    try {
+      const [staffRows, catalogRows] = await Promise.all([
+        getStaff({ orgId: activeOrgId }),
+        getCatalogLeaveTypes(activeOrgId),
+      ]);
+      setServerStaff(staffRows.find(row =>
+        row.staff_id.replace(/^#/, '') === member.employeeId.replace(/^#/, '')
+      ) ?? null);
+      setLeaveTypes(catalogRows);
+    } catch {
+      setServerStaff(null);
+    } finally {
+      setBalanceRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshBalances();
+  }, [activeOrgId, member.employeeId, member.contractId]);
 
   const isStaticContract = useMemo(() => {
     const contractId = String(member.contractId ?? '').trim();
@@ -84,6 +113,8 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
     supervisor: member.supervisor,
     contractId: member.contractId,
     skillsText: member.skills.join(', '),
+    departmentId: member.departmentId === undefined ? '' : String(member.departmentId),
+    wardId: member.wardId === undefined ? '' : String(member.wardId),
   });
   const [newBlock, setNewBlock] = useState<Partial<ScheduleBlock>>({
     day: "Monday",
@@ -146,6 +177,8 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
       supervisor: member.supervisor,
       contractId: member.contractId,
       skillsText: member.skills.join(', '),
+      departmentId: member.departmentId === undefined ? '' : String(member.departmentId),
+      wardId: member.wardId === undefined ? '' : String(member.wardId),
     });
     setIsEditing(true);
   };
@@ -175,6 +208,8 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
         contractId: editDraft.contractId.trim() || member.contractId,
         skills: skills.length > 0 ? skills : member.skills,
         specialization: skills.length > 0 ? skills : member.specialization,
+        departmentId: editDraft.departmentId ? Number(editDraft.departmentId) : undefined,
+        wardId: editDraft.wardId ? Number(editDraft.wardId) : undefined,
       });
       setIsEditing(false);
     } finally {
@@ -491,6 +526,30 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
                       onChange={(e) => setEditDraft((d) => ({ ...d, contractId: e.target.value }))}
                     />
                   </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Department</label>
+                    <CatalogSelect
+                      value={editDraft.departmentId}
+                      onChange={(value) => setEditDraft((d) => ({ ...d, departmentId: value }))}
+                      options={activeCatalogOptions(store.settings.catalogs.departments, member.departmentId)}
+                      placeholder="Select Department..."
+                      emptyLabel="No active departments"
+                      allowClear
+                      clearLabel="No department"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Ward</label>
+                    <CatalogSelect
+                      value={editDraft.wardId}
+                      onChange={(value) => setEditDraft((d) => ({ ...d, wardId: value }))}
+                      options={activeCatalogOptions(store.settings.catalogs.wards, member.wardId)}
+                      placeholder="Select Ward..."
+                      emptyLabel="No active wards"
+                      allowClear
+                      clearLabel="No ward"
+                    />
+                  </div>
                   <div className="space-y-1.5 md:col-span-2">
                     <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Skills (comma separated)</label>
                     <input
@@ -501,6 +560,15 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
                   </div>
                 </div>
                 <div className="flex gap-3">
+                  <button
+                    type="button"
+                    className="px-6 py-8 bg-slate-100 text-slate-900 font-bold rounded-xl hover:bg-slate-200 border-none flex flex-col items-center gap-1 h-auto transition-colors disabled:opacity-60"
+                    disabled={balanceRefreshing}
+                    onClick={() => void refreshBalances()}
+                  >
+                    <RotateCcw size={20} className={balanceRefreshing ? 'animate-spin' : ''} />
+                    <span className="text-[10px] leading-tight text-center">Refresh<br/>Balances</span>
+                  </button>
                   <button
                     className="px-5 py-2.5 rounded-xl font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
                     disabled={isSaving}
@@ -594,6 +662,10 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
                 <p className="text-sm font-bold text-slate-900">{String(member.department ?? '').trim() || '—'}</p>
               </div>
               <div className="bg-slate-50 rounded-2xl p-4">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Ward</p>
+                <p className="text-sm font-bold text-slate-900">{String(member.ward ?? '').trim() || '—'}</p>
+              </div>
+              <div className="bg-slate-50 rounded-2xl p-4 col-span-2">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Supervisor</p>
                 <p className="text-sm font-bold text-slate-900">{String(member.supervisor ?? '').trim() || '—'}</p>
               </div>
@@ -602,7 +674,33 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
               <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Contract</p>
               <p className="text-sm font-bold text-slate-900">{contractLabel || '—'}</p>
             </div>
+            <div className="bg-slate-50 rounded-2xl p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Contract Assigned</p>
+              <p className="text-sm font-bold text-slate-900">
+                {(() => {
+                  const value = serverStaff?.contract_assigned_at ?? member.contractAssignedAt;
+                  if (!value) return 'Not recorded';
+                  const date = new Date(value);
+                  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                })()}
+              </p>
+            </div>
           </div>
+        </div>
+
+        <div className="col-span-12 lg:col-span-4 bg-white rounded-[2rem] p-6 shadow-sm border border-slate-100">
+          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-4">Leave Balances</h4>
+          {(() => {
+            const balances = serverStaff?.availableEntitlements ?? member.availableEntitlements ?? {};
+            const entries = Object.entries(balances).filter(([, value]) => typeof value === 'number' && Number.isFinite(value));
+            if (!entries.length) return <p className="text-xs text-slate-500">No server-provided leave balances available.</p>;
+            return <dl className="space-y-2">
+              {entries.map(([key, value]) => <div key={key} className="flex items-center justify-between gap-4 rounded-xl bg-slate-50 px-4 py-3">
+                <dt className="text-xs font-bold text-slate-700">{entitlementLabel(key, leaveTypes)}{!isRequestableEntitlement(key, leaveTypes) && <span className="ml-2 text-[10px] font-bold uppercase text-amber-700">Not requestable</span>}</dt>
+                <dd className="text-sm font-extrabold text-slate-900">{value} <span className="text-[10px] font-semibold text-slate-400">{isPreferredShiftsKey(key) ? 'credits' : 'days'}</span></dd>
+              </div>)}
+            </dl>;
+          })()}
         </div>
 
         <div className="col-span-12 lg:col-span-4 bg-white rounded-[2rem] p-6 shadow-sm border border-slate-100">

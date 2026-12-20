@@ -29,6 +29,8 @@ function toStaffMember(row: ServerStaff): StaffMember {
     contractId: row.contract_id || '',
     department: row.department || undefined,
     departmentId: typeof row.department_id === 'number' ? row.department_id : undefined,
+    ward: row.ward || undefined,
+    wardId: typeof row.ward_id === 'number' ? row.ward_id : undefined,
     supervisor: row.supervisor || 'Hospital Admin',
     status: 'Active',
     email: row.email || '',
@@ -37,6 +39,8 @@ function toStaffMember(row: ServerStaff): StaffMember {
     weeklySchedule: [],
     effortRoles: [],
     pools,
+    availableEntitlements: row.availableEntitlements ?? null,
+    contractAssignedAt: row.contract_assigned_at ?? null,
   };
 }
 

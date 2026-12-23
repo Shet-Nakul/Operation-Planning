@@ -38,6 +38,10 @@ Organization details and staff-related statistics are available under
 **Organization**. The current backend does not support clearing an existing
 organization contact email.
 
+Under **Staff pools & rosters**, assign an optional ward when creating a pool
+or change it in the pool details. The directory can filter by ward or show
+only pools without a ward.
+
 Settings include shifts, leave types, departments, skills, specializations,
 staff roles, global shift rules and the roster planning horizon. Saving the
 horizon uses the backend's shared global settings endpoint.

@@ -22,6 +22,8 @@ export interface ResourcePool {
   id: string;
   name: string;
   department: string;
+  wardId?: number | null;
+  ward?: string | null;
   location: string;
   totalMembers: number;
   weeklyHours: number;
@@ -41,6 +43,7 @@ export type HrPoolCreateDraft = {
   poolName: string;
   primarySkill: string;
   departmentId: string;
+  wardId: string;
   location: string;
   costCenter: string;
 };
@@ -49,6 +52,7 @@ export const EMPTY_HR_POOL_CREATE_DRAFT: HrPoolCreateDraft = {
   poolName: '',
   primarySkill: 'Select Role',
   departmentId: '',
+  wardId: '',
   location: '',
   costCenter: '',
 };

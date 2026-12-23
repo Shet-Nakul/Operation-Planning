@@ -26,6 +26,7 @@ import { ViewState, Contract } from './types';
 import StaticContractCreate from './StaticContractCreate';
 import AnnualEntitlements from './static-contract/AnnualEntitlements';
 import CatalogSelect from '../ui/CatalogSelect';
+import { useConfirm } from '../ui/ConfirmDialog';
 import { AppStoreContext } from '../../context/AppStoreContext';
 import { createContract, createForbiddenPatternRecord, getContractById, getForbiddenPatternRecords, type ServerContract, updateContractById, updateForbiddenPatternRecord } from '../../lib/api';
 import {
@@ -107,6 +108,7 @@ export function CreateContract({
   }
 
   // State for Identity
+  const [confirm, confirmDialog] = useConfirm();
   const [contractId, setContractId] = useState('');
   const [contractName, setContractName] = useState('');
   const [staffTags, setStaffTags] = useState<string[]>([]);
@@ -574,11 +576,15 @@ export function CreateContract({
     initialSnapshotRef.current = stableStringify(comparableState());
   }, [contractId, isEditing, isLoading, isViewing, loadedContract]);
 
-  const handleBackToLibrary = () => {
+  const handleBackToLibrary = async () => {
     if (isEditing && isDirty) {
-      const ok = confirm(
-        'You have unsaved changes. If you go back, the edits will not be saved. Please save before going back.',
-      );
+      const ok = await confirm({
+        title: 'Leave without saving?',
+        message: 'You have unsaved changes. If you go back, the edits will not be saved. Please save before going back.',
+        confirmLabel: 'Leave without saving',
+        cancelLabel: 'Stay',
+        tone: 'danger',
+      });
       if (!ok) return;
     }
     onNavigate('LIBRARY');
@@ -981,6 +987,7 @@ export function CreateContract({
           </div>
         </div>
       </div>
+      {confirmDialog}
     </motion.div>
   );
 }

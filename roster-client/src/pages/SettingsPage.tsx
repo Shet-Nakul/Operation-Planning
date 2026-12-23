@@ -4,6 +4,7 @@ import { useAppStore } from '../context/AppStoreContext';
 import { apiFetch, createForbiddenPatternRecord, getContracts, getForbiddenPatternRecords, getOrgGlobalSettings, updateForbiddenPatternRecord, upsertOrgGlobalSettings, type ServerContract, type ServerForbiddenPatternRecord } from '../lib/api';
 import { DEFAULT_FORBIDDEN_PATTERNS } from '../types/settings';
 import { toSolverForbiddenPatterns } from '../lib/forbiddenPatterns';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import { contractUsageByKey, deriveLeaveEntitlementKey, deriveYearlyLeaveEntitlementKey, entitlementPeriodOf, entitlementUnit, unlinkedContractLeaveKeys, withEntitlementPeriod, type EntitlementPeriod } from '../lib/leaveEntitlements';
 
 type Catalog = 'shift' | 'leave_types' | 'departments' | 'wards' | 'skills' | 'specializations' | 'roles';
@@ -46,6 +47,7 @@ export default function SettingsPage() {
   const [patternRecord, setPatternRecord] = useState<ServerForbiddenPatternRecord | null>(null);
   const [patterns, setPatterns] = useState<Record<string, unknown>[]>([]);
   const catalogSequence = useRef(0);
+  const [confirm, confirmDialog] = useConfirm();
 
   const loadCatalog = useCallback(async () => {
     const sequence = ++catalogSequence.current;
@@ -125,7 +127,7 @@ export default function SettingsPage() {
     finally { setBusy(false); }
   };
   const remove = async (row: CatalogRow) => {
-    if (!window.confirm(`Delete ${row.name}?`)) return;
+    if (!await confirm({ title: 'Delete catalog entry?', message: <>Delete <span className="font-semibold">{row.name}</span>? This cannot be undone.</>, confirmLabel: 'Delete', tone: 'danger' })) return;
     setBusy(true); setError('');
     try { await apiFetch(`/api/catalogs/${catalog}/${row.id}`, { method: 'DELETE' }); await loadCatalog(); refreshSettings(); pushToast('Catalog entry deleted.'); }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to delete catalog entry'); }
@@ -274,5 +276,6 @@ export default function SettingsPage() {
         </div>
       </div>
     </section>}
+    {confirmDialog}
   </div>;
 }

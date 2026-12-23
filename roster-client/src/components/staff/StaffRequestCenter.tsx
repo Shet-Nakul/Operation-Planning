@@ -31,9 +31,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import CatalogSelect from '../ui/CatalogSelect';
+import { useConfirm } from '../ui/ConfirmDialog';
 import type { StaffMember } from './types';
 import { canDeleteStaffRequest, createStaffRequest, deleteStaffRequest, getStaffRequests, getRequestCatalogs, reviewStaffRequest, staffRequestStage, type EntitlementDeduction, type StaffRequest } from '../../services/api-staff-requests';
-import { inclusiveCalendarDays } from '../../lib/leaveEntitlements';
+import { inclusiveCalendarDays, lastLeaveDate } from '../../lib/leaveEntitlements';
 import { ApiError, readAuthSession } from '../../services/api-core';
 import { getAllRosterings, mergeEmployeeRosterings, getUpcomingEmployeeShifts, type ServerEmployeeRosteringByDate, type ServerRosteringRow } from '../../services/api-rosterings';
 import { AppStoreContext } from '../../context/AppStoreContext';
@@ -367,7 +368,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
           </div>
         </div>
 
-        {view !== 'requests' && <div className="bg-slate-100 p-1.5 rounded-2xl h-auto w-full max-w-xl grid grid-cols-2 sm:flex gap-1">
+        {view !== 'requests' && <div className="bg-slate-100 p-1.5 rounded-2xl h-auto w-full max-w-xl grid grid-cols-3 sm:flex gap-1">
           {[
             { id: 'dashboard', label: 'Overview', icon: Activity },
             { id: 'leave', label: 'Leave', icon: CalendarDays },
@@ -483,6 +484,9 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
     ...Array.from({ length: firstDayOffset }, (_, index) => ({ day: previousMonthDays - firstDayOffset + index + 1, isPrevMonth: true })),
     ...Array.from({ length: monthDays }, (_, index) => ({ day: index + 1, isPrevMonth: false })),
   ];
+  const selectedShift = selectedDate.startsWith(`${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}-`)
+    ? getShiftForDay(Number(selectedDate.slice(8, 10)))
+    : null;
 
   const liveRequests = useMemo(() => requests.filter(r => r.status !== 'Draft'), [requests]);
   const totalPending = liveRequests.filter(r => r.status === 'Pending' || r.status === 'Urgent Review' || r.status === 'Under Review').length;
@@ -512,8 +516,9 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
   };
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState('');
+  const [confirm, confirmDialog] = useConfirm();
   const handleDelete = async (id: string, label: string) => {
-    if (!window.confirm(`Delete this ${label} request? This cannot be undone.`)) return;
+    if (!await confirm({ title: 'Delete request?', message: `Delete this ${label} request? This cannot be undone.`, confirmLabel: 'Delete', tone: 'danger' })) return;
     setDeletingId(id);
     setDeleteError('');
     try {
@@ -533,33 +538,34 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
 
   return (
     <div className="space-y-8">
+      {confirmDialog}
       <div className="flex flex-col xl:flex-row gap-8">
         <div className="min-w-0 flex-1 space-y-8">
           {view !== 'requests' && <>
-          <section aria-label="Schedule & Time-Off" className="bg-white rounded-2xl border border-slate-100 p-6 md:p-8 shadow-sm">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+          <section aria-label="Schedule & Time-Off" className="bg-white rounded-2xl border border-slate-100 p-3 sm:p-6 md:p-8 shadow-sm">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 mb-4 sm:mb-6 px-1 sm:px-0">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Schedule & Time-Off</h3>
                 <p className="text-xs text-slate-500 font-medium">Roster assignments and approved time off</p>
                 {!rosterLoading && !Object.keys(roster).length && <p className="text-xs text-slate-500 mt-2">No saved roster assignments for this staff member.</p>}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-3">
                 <span className="bg-slate-50 border border-slate-100 text-slate-800 px-4 py-1.5 rounded-lg text-xs font-bold">{monthLabel}</span>
                 <div className="flex items-center gap-1">
-                  <button aria-label="Previous month" onClick={() => setCalendarMonth(month => new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="p-1.5 rounded-lg border border-slate-100 hover:bg-slate-50 text-slate-600"><ChevronLeft size={16} /></button>
-                  <button aria-label="Next month" onClick={() => setCalendarMonth(month => new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="p-1.5 rounded-lg border border-slate-100 hover:bg-slate-50 text-slate-600"><ChevronRight size={16} /></button>
+                  <button aria-label="Previous month" onClick={() => setCalendarMonth(month => new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="p-2 sm:p-1.5 rounded-lg border border-slate-100 hover:bg-slate-50 text-slate-600"><ChevronLeft size={16} /></button>
+                  <button aria-label="Next month" onClick={() => setCalendarMonth(month => new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="p-2 sm:p-1.5 rounded-lg border border-slate-100 hover:bg-slate-50 text-slate-600"><ChevronRight size={16} /></button>
                 </div>
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <div className="min-w-[640px]">
+            <div className="sm:overflow-x-auto">
+              <div className="sm:min-w-[640px]">
                 <div className="grid grid-cols-7 border-b border-slate-100 pb-3 mb-3">
                   {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((d) => (
-                    <div key={d} className="text-center text-[11px] font-bold tracking-widest text-slate-400">{d}</div>
+                    <div key={d} className="text-center text-[10px] sm:text-[11px] font-bold tracking-wider sm:tracking-widest text-slate-400">{d}</div>
                   ))}
                 </div>
-                <div className="grid grid-cols-7 gap-2">
+                <div className="grid grid-cols-7 gap-1 sm:gap-2">
                   {calendarDays.map(({ day, isPrevMonth }, index) => {
                     const shift = !isPrevMonth ? getShiftForDay(day) : null;
                     const cellDate = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - (isPrevMonth ? 1 : 0), day);
@@ -573,15 +579,16 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                         disabled={isPrevMonth}
                         key={index}
                         onClick={() => setSelectedDate(date)}
-                        className={`min-h-[100px] p-2.5 rounded-xl border transition-soft cursor-pointer flex flex-col justify-between relative ${
+                        className={`min-h-[3.25rem] sm:min-h-[100px] p-1 sm:p-2.5 rounded-lg sm:rounded-xl border transition-soft cursor-pointer flex flex-col items-center sm:items-stretch justify-between relative ${
                           isPrevMonth ? 'bg-slate-50/50 border-slate-50 text-slate-300 pointer-events-none' :
                           isSelected ? 'bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-600/10' :
                           'bg-white border-slate-100 text-slate-800 hover:border-slate-300'
                         }`}
                       >
                         <span className={`text-xs font-bold ${isPrevMonth ? 'text-slate-300' : isSelected ? 'text-white' : 'text-slate-400'}`}>{day}</span>
+                        {shift && <span aria-hidden="true" className={`sm:hidden mb-1 h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : shift.type === 'request' || shift.type === 'consultation' ? 'bg-teal-500' : 'bg-blue-600'}`} />}
                         {shift && (
-                          <div className="mt-2">
+                          <div className="mt-2 hidden sm:block">
                             {shift.type === 'request' && <div className="mt-1 p-2 rounded-lg bg-teal-50 text-teal-700 border border-teal-100 text-[10px] font-bold leading-snug break-words">{shift.label}</div>}
                             {shift.type === 'roster' && <div className="mt-1 p-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-100 text-[10px] font-bold leading-snug break-words">{shift.label}{shift.time && <div className="mt-1 font-medium">{shift.time}</div>}{shift.pool && <div className="mt-1 font-medium">{shift.pool}</div>}</div>}
                             {shift.type === 'or-shift' && (
@@ -601,12 +608,20 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                             )}
                           </div>
                         )}
-                        {isSelected && <span className="absolute bottom-1.5 right-1.5 w-1.5 h-1.5 bg-white rounded-full"></span>}
+                        {isSelected && <span className="hidden sm:block absolute bottom-1.5 right-1.5 w-1.5 h-1.5 bg-white rounded-full"></span>}
                       </button>
                     );
                   })}
                 </div>
               </div>
+            </div>
+            <div className="sm:hidden mt-4 pt-4 border-t border-slate-100 px-1" aria-live="polite">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Selected Day</p>
+              <p className="mt-1 text-sm font-bold text-slate-900">{new Date(`${selectedDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+              {selectedShift ? <div className={`mt-2 rounded-lg border p-2.5 text-xs font-bold ${selectedShift.type === 'request' ? 'bg-teal-50 text-teal-700 border-teal-100' : 'bg-blue-50 text-blue-700 border-blue-100'}`}>
+                <p>{selectedShift.label}</p>
+                {(selectedShift.time || selectedShift.pool) && <p className="mt-0.5 font-medium">{[selectedShift.time, selectedShift.pool].filter(Boolean).join(' · ')}</p>}
+              </div> : <p className="mt-1 text-xs font-semibold text-slate-400">No assignment</p>}
             </div>
           </section>
 
@@ -630,27 +645,27 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
           </>}
 
           {view !== 'overview' && <>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
-            <div className="bg-white rounded-2xl border border-slate-100 p-6 flex items-center justify-between shadow-sm">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-6 sm:mt-8">
+            <div className="bg-white rounded-2xl border border-slate-100 p-4 sm:p-6 flex items-center justify-between gap-2 shadow-sm">
               <div>
-                <span className="text-4xl font-extrabold text-slate-900">{String(totalPending).padStart(2, '0')}</span>
+                <span className="text-3xl sm:text-4xl font-extrabold text-slate-900">{String(totalPending).padStart(2, '0')}</span>
                 <p className="text-[10px] uppercase font-extrabold tracking-widest text-slate-400 mt-1">TOTAL PENDING</p>
               </div>
-              <div className="w-12 h-12 bg-blue-50 text-blue-700 rounded-xl flex items-center justify-center"><Clock size={20} /></div>
+              <div className="hidden sm:flex w-12 h-12 shrink-0 bg-blue-50 text-blue-700 rounded-xl items-center justify-center"><Clock size={20} /></div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-100 p-6 flex items-center justify-between shadow-sm">
+            <div className="bg-white rounded-2xl border border-slate-100 p-4 sm:p-6 flex items-center justify-between gap-2 shadow-sm">
               <div>
-                <span className="text-4xl font-extrabold text-red-600">{String(urgentCount).padStart(2, '0')}</span>
+                <span className="text-3xl sm:text-4xl font-extrabold text-red-600">{String(urgentCount).padStart(2, '0')}</span>
                 <p className="text-[10px] uppercase font-extrabold tracking-widest text-slate-400 mt-1">URGENT REVIEW</p>
               </div>
-              <div className="w-12 h-12 bg-red-50 text-red-600 rounded-xl flex items-center justify-center"><AlertTriangle size={20} /></div>
+              <div className="hidden sm:flex w-12 h-12 shrink-0 bg-red-50 text-red-600 rounded-xl items-center justify-center"><AlertTriangle size={20} /></div>
             </div>
-            {view === 'all' && <div className="bg-white rounded-2xl border border-slate-100 p-6 flex items-center justify-between shadow-sm">
+            {view === 'all' && <div className="bg-white rounded-2xl border border-slate-100 p-4 sm:p-6 flex items-center justify-between gap-2 shadow-sm">
               <div>
-                <span className="text-4xl font-extrabold text-teal-600">94%</span>
+                <span className="text-3xl sm:text-4xl font-extrabold text-teal-600">94%</span>
                 <p className="text-[10px] uppercase font-extrabold tracking-widest text-slate-400 mt-1">COVERAGE RATE</p>
               </div>
-              <div className="w-12 h-12 bg-teal-50 text-teal-600 rounded-xl flex items-center justify-center font-bold">%</div>
+              <div className="hidden sm:flex w-12 h-12 shrink-0 bg-teal-50 text-teal-600 rounded-xl items-center justify-center font-bold">%</div>
             </div>}
           </div>
 
@@ -682,9 +697,9 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
           )}
 
           <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
-              <table aria-label="Personal requests" className="w-full text-left border-collapse">
-                <thead>
+            <div className="md:overflow-x-auto">
+              <table aria-label="Personal requests" className="block md:table w-full text-left border-collapse">
+                <thead className="hidden md:table-header-group">
                   <tr className="border-b border-slate-100 text-[10px] font-extrabold text-slate-400 uppercase tracking-widest bg-slate-50/50">
                     <th className="p-4 px-6">Staff Member</th>
                     <th className="p-4">Request Type</th>
@@ -693,10 +708,10 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                     <th className="p-4 text-right px-6">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="block md:table-row-group divide-y divide-slate-100">
                   {filteredRequests.map((req) => (
-                    <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-4 px-6">
+                    <tr key={req.id} className="block md:table-row p-4 md:p-0 space-y-3 md:space-y-0 hover:bg-slate-50/50 transition-colors">
+                      <td className="block md:table-cell md:p-4 md:px-6">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 text-xs font-bold shrink-0">
                             {req.staffName.split(' ').map(n => n[0]).join('').slice(0, 2)}
@@ -707,13 +722,13 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                           </div>
                         </div>
                       </td>
-                      <td className="p-4">
+                      <td className="block md:table-cell md:p-4">
                         <div className="flex items-center gap-2">
                           {req.category === 'leave' ? <FileText size={16} className="text-blue-600" /> : <Activity size={16} className="text-purple-600" />}
                           <span className="text-xs font-bold text-slate-800">{req.type}</span>
                         </div>
                       </td>
-                      <td className="p-4 text-left">
+                      <td className="block md:table-cell md:p-4 text-left">
                         <p className="text-xs font-bold text-slate-800">{req.startDate === req.endDate ? req.startDate : `${req.startDate} — ${req.endDate}`}</p>
                         <p className="text-[10px] text-slate-500 max-w-[200px] truncate" title={req.notes}>{req.notes}</p>
                         {req.status === 'Approved' && req.entitlementDeduction?.applied && (
@@ -727,7 +742,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                           </p>
                         )}
                       </td>
-                      <td className="p-4">
+                      <td className="block md:table-cell md:p-4">
                         <span className={`text-[9px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                           req.status === 'Urgent Review' ? 'bg-red-50 text-red-600 border border-red-100 animate-pulse' :
                           req.status === 'Pending' ? 'bg-blue-50 text-blue-700 border border-blue-100' :
@@ -736,11 +751,11 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                           'bg-slate-100 text-slate-500 border border-slate-200/50'
                         }`}>{req.approvalStage || req.status}</span>
                       </td>
-                      <td className="p-4 text-right px-6">
+                      <td className="block md:table-cell md:p-4 md:text-right md:px-6">
                         {req.status === 'Approved' || req.status === 'Rejected' ? (
-                          <span className="text-xs font-bold text-slate-400 uppercase tracking-widest block py-2">Resolved</span>
+                          <span className="text-xs font-bold text-slate-400 uppercase tracking-widest block md:py-2">Resolved</span>
                         ) : !req.canReview ? (req.canDelete ? deleteButton(req.id, req.type) : <span className="text-xs text-slate-500">Awaiting reviewer</span>) : (
-                          <div className="flex items-center justify-end gap-2.5">
+                          <div className="flex items-center md:justify-end gap-2.5">
                             <button disabled={reviewingId !== null} onClick={() => handleAction(req.id, 'Approved', req.staffName)} className="bg-blue-600 hover:bg-blue-700 text-white font-bold p-2 px-3 rounded-lg text-xs transition-soft flex items-center gap-1.5 cursor-pointer">
                               <Check size={14} /> Accept
                             </button>
@@ -753,8 +768,8 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                     </tr>
                   ))}
                   {filteredRequests.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-xs text-slate-400">No requests matching the current filters.</td>
+                    <tr className="block md:table-row">
+                      <td colSpan={5} className="block md:table-cell p-8 text-center text-xs text-slate-400">No requests matching the current filters.</td>
                     </tr>
                   )}
                 </tbody>
@@ -1066,10 +1081,19 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
     : undefined;
   const selectedLeaveKey = selectedLeaveType?.entitlement_key
     || (selectedLeaveType ? undefined : requestType);
-  const applicableBalance = selectedLeaveKey && typeof availableEntitlements?.[selectedLeaveKey] === 'number'
+  const applicableBalance = selectedLeaveKey && typeof availableEntitlements?.[selectedLeaveKey] === 'number' && Number.isFinite(availableEntitlements[selectedLeaveKey])
     ? availableEntitlements[selectedLeaveKey]
     : null;
   const calendarDayEstimate = inclusiveCalendarDays(startDate, endDate);
+  const remainingLeaveDays = category === 'leave' ? applicableBalance : null;
+  const maximumEndDate = lastLeaveDate(startDate, remainingLeaveDays);
+  const noLeaveBalance = remainingLeaveDays !== null && remainingLeaveDays < 1;
+
+  useEffect(() => {
+    if (category === 'leave' && endDate && ((startDate && endDate < startDate) || (maximumEndDate && endDate > maximumEndDate) || noLeaveBalance)) {
+      setEndDate('');
+    }
+  }, [category, startDate, endDate, maximumEndDate, noLeaveBalance]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1081,6 +1105,14 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
     }
     if (startDate > endDate) {
       setSubmitMessage('End date must be on or after start date.');
+      return;
+    }
+    if (noLeaveBalance) {
+      setSubmitMessage('You have no remaining balance for this leave type.');
+      return;
+    }
+    if (category === 'leave' && remainingLeaveDays !== null && calendarDayEstimate > remainingLeaveDays) {
+      setSubmitMessage(`This leave type has ${remainingLeaveDays} ${remainingLeaveDays === 1 ? 'day' : 'days'} remaining. The selected range exceeds that balance.`);
       return;
     }
     setIsSubmitting(true);
@@ -1143,13 +1175,15 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Start Date</label>
-                  <input type="date" required value={startDate} onChange={(e) => setStartDate(e.target.value)}
+                  <input type="date" required disabled={noLeaveBalance} value={startDate} onChange={(e) => setStartDate(e.target.value)}
                     className="w-full bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 text-slate-900 font-medium px-4 py-3 rounded-t-xl transition-all outline-none" />
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">End Date</label>
-                  <input type="date" required min={startDate || undefined} value={endDate} onChange={(e) => setEndDate(e.target.value)}
+                  <input type="date" required disabled={noLeaveBalance} min={startDate || undefined} max={maximumEndDate} value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
                     className="w-full bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 text-slate-900 font-medium px-4 py-3 rounded-t-xl transition-all outline-none" />
+                  {maximumEndDate && <p className="px-1 text-xs text-slate-500">Choose up to {remainingLeaveDays} {remainingLeaveDays === 1 ? 'day' : 'days'}, including the start date.</p>}
                 </div>
               </div>
               {category === 'leave' && (selectedLeaveKey || calendarDayEstimate > 0) && (
@@ -1177,8 +1211,11 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
                 <div className="p-4 rounded-xl bg-orange-50 border border-orange-100 text-orange-800 text-xs font-medium animate-pulse text-center">{submitMessage}</div>
               )}
               {!catalogLoading && category === 'leave' && !catalogs.leaveTypes.length && <p role="status" className="text-xs text-slate-600">No active leave types. An administrator must configure Settings &gt; Catalogs &gt; Leave Types.</p>}
+              {noLeaveBalance && (
+                <p role="alert" className="text-xs font-bold text-red-700">No remaining balance is available for this leave type.</p>
+              )}
               <div className="pt-4 border-t border-slate-50 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4">
-                <button type="submit" disabled={isSubmitting || catalogLoading || !requestType}
+                <button type="submit" disabled={isSubmitting || catalogLoading || !requestType || noLeaveBalance}
                   className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-xl text-xs font-bold shadow-md shadow-blue-600/10 transition-soft cursor-pointer text-center">
                   {isSubmitting ? 'Syncing...' : 'Submit Request'}
                 </button>

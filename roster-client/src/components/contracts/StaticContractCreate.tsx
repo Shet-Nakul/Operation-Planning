@@ -14,6 +14,7 @@ import { AppStoreContext } from '../../context/AppStoreContext';
 import { createContract, getContractById, type ServerContract, updateContractById } from '../../lib/api';
 import { getCatalogLeaveTypes, type ServerLeaveType } from '../../services/api-catalogs';
 import { isNonNegativeInteger, readAnnualEntitlements } from '../../lib/leaveEntitlements';
+import { useConfirm } from '../ui/ConfirmDialog';
 
 interface StaticContractCreateProps {
   onNavigate: (view: ViewState) => void;
@@ -34,6 +35,7 @@ export default function StaticContractCreate({
   const isEditing = mode === 'edit';
   const isViewing = mode === 'view';
   const isReadOnly = isViewing;
+  const [confirm, confirmDialog] = useConfirm();
 
   const [contractId, setContractId] = useState('');
   const [contractName, setContractName] = useState('');
@@ -151,12 +153,12 @@ export default function StaticContractCreate({
     }
   };
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
     if (isReadOnly) {
       onNavigate('LIBRARY');
       return;
     }
-    if (confirm('Are you sure you want to discard changes?')) onNavigate('LIBRARY');
+    if (await confirm({ title: 'Discard changes?', message: 'Are you sure you want to discard changes?', confirmLabel: 'Discard', tone: 'danger' })) onNavigate('LIBRARY');
   };
 
   return (
@@ -266,6 +268,7 @@ export default function StaticContractCreate({
         <ValidationBar hours={weeklyHours} />
       </motion.div>
       </fieldset>
+      {confirmDialog}
     </div>
   );
 }

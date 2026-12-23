@@ -41,6 +41,8 @@ export type ServerPoolListItem = {
   pool_name: string;
   department_id?: number | null;
   department?: string | null;
+  ward_id?: number | null;
+  ward?: string | null;
   location?: string | null;
   primary_role?: string | null;
   total_members: number;
@@ -54,6 +56,7 @@ export type CreatePoolBody = {
   organization_id: number;
   pool_name: string;
   department_id?: number;
+  ward_id?: number | null;
   location?: string;
   primary_role?: string;
   static_pct?: number;
@@ -70,6 +73,8 @@ export type ServerPoolRecord = {
   pool_name: string;
   department_id?: number | null;
   department?: string | null;
+  ward_id?: number | null;
+  ward?: string | null;
   location?: string | null;
   primary_role?: string | null;
   static_pct: number;
@@ -152,6 +157,13 @@ export async function createPool(body: CreatePoolBody): Promise<ServerPoolRecord
 
 export async function getPoolById(poolId: string): Promise<ServerPoolDetailResponse> {
   return apiFetch<ServerPoolDetailResponse>(`/api/pools/${encodeURIComponent(poolId)}`, { method: 'GET' });
+}
+
+export async function updatePoolWard(poolId: string, wardId: number | null): Promise<ServerPoolRecord> {
+  return apiFetch<ServerPoolRecord>(`/api/pools/${encodeURIComponent(poolId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ward_id: wardId }),
+  });
 }
 
 export async function getPoolDemand(poolId: string): Promise<ServerPoolDemandResponse> {

@@ -18,6 +18,7 @@ import { motion } from 'motion/react';
 import { createPool, getCatalogDepartments, getCatalogStaffTags, getStaff, type ServerDepartment, type ServerPoolDemandMatrixItem, type ServerStaffTag } from '../../lib/api';
 import CatalogSelect from '../ui/CatalogSelect';
 import { useAppStore } from '../../context/AppStoreContext';
+import { activeCatalogOptions } from '../../lib/staffAssignments';
 
 interface NewResourcePoolProps {
   onNavigate: (view: ViewState) => void;
@@ -46,7 +47,8 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
 }) => {
   const { pushToast, store, activeOrgId: DEFAULT_ORG_ID } = useAppStore();
 
-  const { poolName, primarySkill, departmentId, location, costCenter } = draftForm;
+  const { poolName, primarySkill, departmentId, wardId, location, costCenter } = draftForm;
+  const wardOptions = useMemo(() => activeCatalogOptions(store.settings?.catalogs?.wards ?? []), [store.settings?.catalogs?.wards]);
   const patchDraft = (patch: Partial<HrPoolCreateDraft>) => {
     onDraftFormChange((prev) => ({ ...prev, ...patch }));
   };
@@ -185,6 +187,7 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
         organization_id: DEFAULT_ORG_ID,
         pool_name: poolName.trim(),
         department_id: departmentId ? Number(departmentId) : undefined,
+        ward_id: wardId ? Number(wardId) : undefined,
         location: location || 'Main Hospital',
         primary_role: primarySkill === 'Select Role' ? undefined : primarySkill,
         static_pct: 50,
@@ -368,6 +371,18 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
                 {departmentsLoading && (
                   <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Loading departments…</div>
                 )}
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="new-pool-ward" className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Ward (optional)</label>
+                <select
+                  id="new-pool-ward"
+                  value={wardId}
+                  onChange={(e) => patchDraft({ wardId: e.target.value })}
+                  className="w-full bg-slate-50 border-b-2 border-slate-100 focus:border-primary text-slate-900 font-medium px-4 py-3 rounded-t-xl outline-none"
+                >
+                  <option value="">No ward</option>
+                  {wardOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
               </div>
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Location</label>

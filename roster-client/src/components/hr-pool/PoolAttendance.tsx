@@ -17,6 +17,7 @@ import {
   type RegisterRow,
 } from '../../lib/attendanceRegister';
 import { cn } from '../../lib/utils';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 type Props = { poolId: string; onBack: () => void; onBackToPools: () => void };
 type Tab = 'register' | 'history';
@@ -88,6 +89,7 @@ export function PoolAttendance({ poolId, onBack, onBackToPools }: Props) {
   const [recordsLoading, setRecordsLoading] = useState(true);
   const [recordsError, setRecordsError] = useState('');
   const [saving, setSaving] = useState<Set<string>>(new Set());
+  const [pendingChange, setPendingChange] = useState<{ row: RegisterRow; status: AttendanceStatus; date: string; shift: string } | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
 
@@ -339,7 +341,10 @@ export function PoolAttendance({ poolId, onBack, onBackToPools }: Props) {
                             const active = row.record?.status === status;
                             return <button key={status} type="button" disabled={disabled} aria-pressed={active}
                               aria-label={`Mark ${row.name} ${status === 'PRESENT' ? 'present' : 'absent'}`}
-                              onClick={() => void saveRow(row, status)}
+                              onClick={() => {
+                                if (row.record && !active) setPendingChange({ row, status, date: selectedDate, shift: group.label });
+                                else void saveRow(row, status);
+                              }}
                               className={cn('inline-flex w-24 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                                 active ? (status === 'PRESENT' ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white')
                                   : status === 'PRESENT' ? 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-700' : 'text-slate-600 hover:bg-rose-50 hover:text-rose-700')}>
@@ -356,6 +361,12 @@ export function PoolAttendance({ poolId, onBack, onBackToPools }: Props) {
             </div>}
         </section>
       </> : detail && <AttendanceHistory poolStaffIds={poolStaffIds} today={today} onOpenDate={date => { setSelectedDate(date); setTab('register'); }} />}
+    {pendingChange && <ConfirmDialog title="Change attendance?" confirmLabel="Confirm change"
+      message={<>Change <span className="font-semibold">{pendingChange.row.name}</span> from {pendingChange.row.record?.status.toLowerCase()} to {pendingChange.status.toLowerCase()} for {pendingChange.shift} on {longDate.format(toDate(pendingChange.date))}?</>}
+      onCancel={() => setPendingChange(null)} onConfirm={() => {
+        setPendingChange(null);
+        void saveRow(pendingChange.row, pendingChange.status);
+      }} />}
   </div>;
 }
 

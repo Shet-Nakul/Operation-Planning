@@ -893,6 +893,7 @@ export function CreateContract({
                             key={p}
                             label={formatPatternLabel(p)}
                             onRemove={async () => {
+                              if (!await confirm({ title: 'Remove unwanted pattern?', message: <>Remove <span className="font-semibold">{formatPatternLabel(p)}</span> from the unwanted pattern list?</>, confirmLabel: 'Remove', tone: 'danger' })) return;
                               try {
                                 const next = patternCatalog.map((x: any) =>
                                   x?.pattern === p ? { ...x, enabled: false } : x,

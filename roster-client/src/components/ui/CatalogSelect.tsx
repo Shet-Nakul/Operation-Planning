@@ -8,6 +8,7 @@ export interface CatalogSelectOption {
 }
 
 interface CatalogSelectProps {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   options: CatalogSelectOption[];
@@ -20,6 +21,7 @@ interface CatalogSelectProps {
 }
 
 export default function CatalogSelect({
+  id,
   value,
   onChange,
   options,
@@ -53,6 +55,7 @@ export default function CatalogSelect({
   return (
     <div ref={rootRef} className={cn('relative', className)}>
       <button
+        id={id}
         type="button"
         disabled={disabled || isEmpty}
         onClick={() => setOpen((prev) => !prev)}

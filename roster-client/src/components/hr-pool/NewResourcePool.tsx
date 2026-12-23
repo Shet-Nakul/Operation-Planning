@@ -17,6 +17,7 @@ import { ViewState, Shift, Member, type HrPoolCreateDraft } from '../hr-pool/typ
 import { motion } from 'motion/react';
 import { createPool, getCatalogDepartments, getCatalogStaffTags, getStaff, type ServerDepartment, type ServerPoolDemandMatrixItem, type ServerStaffTag } from '../../lib/api';
 import CatalogSelect from '../ui/CatalogSelect';
+import { useConfirm } from '../ui/ConfirmDialog';
 import { useAppStore } from '../../context/AppStoreContext';
 import { activeCatalogOptions } from '../../lib/staffAssignments';
 
@@ -46,6 +47,7 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
   setMembers = (p0: (prev: any) => any) => {}
 }) => {
   const { pushToast, store, activeOrgId: DEFAULT_ORG_ID } = useAppStore();
+  const [confirm, confirmDialog] = useConfirm();
 
   const { poolName, primarySkill, departmentId, wardId, location, costCenter } = draftForm;
   const wardOptions = useMemo(() => activeCatalogOptions(store.settings?.catalogs?.wards ?? []), [store.settings?.catalogs?.wards]);
@@ -229,7 +231,7 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
   };
 
   const deleteShift = (id: string) => {
-    setShifts(shifts.filter(s => s.id !== id));
+    setShifts(prev => prev.filter(s => s.id !== id));
   };
 
   const updateShiftTime = (id: string, field: 'start' | 'end', value: string) => {
@@ -292,6 +294,7 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto space-y-12 pb-20">
+      {confirmDialog}
       <header className="flex flex-col md:flex-row justify-between items-end gap-6">
         <div className="space-y-2">
           <nav className="flex items-center gap-2 text-sm text-slate-500 mb-4">
@@ -459,7 +462,11 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
                       <Edit2 className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => deleteShift(shift.id)}
+                      type="button"
+                      aria-label={`Delete ${shift.name} shift`}
+                      onClick={async () => {
+                        if (await confirm({ title: 'Delete shift?', message: <>Delete <span className="font-semibold">{shift.name}</span> from this pool?</>, confirmLabel: 'Delete', tone: 'danger' })) deleteShift(shift.id);
+                      }}
                       className="p-2 hover:bg-white hover:text-red-500 rounded-lg transition-all"
                     >
                       <Trash2 className="w-4 h-4" />

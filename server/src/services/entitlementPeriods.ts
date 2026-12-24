@@ -1,9 +1,13 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../models/prisma';
+import { appDay, appToday } from '../config/appTime';
 
 /**
  * Period rules for availableEntitlements top-ups (see entitlementAccrual.ts), and
  * recording of contract grants in the entitlement_accruals ledger.
+ *
+ * `today` parameters are day values (00:00 UTC of the calendar day in APP_TIMEZONE, see
+ * config/appTime.ts); timestamps such as created_at are converted with appDay().
  */
 
 export type PeriodKind = 'monthly' | 'yearly';
@@ -84,7 +88,7 @@ export async function recordEntitlementGrant(
   db: Prisma.TransactionClient | typeof prisma,
   staff: { id: number; organization_id: number },
   granted: Record<string, number>,
-  today: Date = new Date(),
+  today: Date = appToday(),
 ): Promise<void> {
   const keys = Object.keys(granted);
   if (!keys.length) return;
@@ -126,7 +130,7 @@ export async function prorateFirstGrant(
   db: Prisma.TransactionClient | typeof prisma,
   organizationId: number,
   entitlements: Record<string, number>,
-  today: Date = new Date(),
+  today: Date = appToday(),
 ): Promise<Record<string, number>> {
   const keys = Object.keys(entitlements);
   if (!keys.some((k) => periodKindOf(k) === 'yearly')) return { ...entitlements };
@@ -155,7 +159,7 @@ export const MIN_DAYS_BEFORE_MONTHLY_TOP_UP = 28;
 export function monthlyTopUpAllowed(joinedAt: Date | null | undefined, periodStart: string): boolean {
   if (!joinedAt) return true;
   const start = Date.parse(`${periodStart}T00:00:00Z`);
-  const days = Math.floor((start - startOfDay(joinedAt).getTime()) / 86400000);
+  const days = Math.floor((start - appDay(joinedAt).getTime()) / 86400000); // joining day in APP_TIMEZONE
   return days >= MIN_DAYS_BEFORE_MONTHLY_TOP_UP;
 }
 
@@ -234,7 +238,7 @@ export function planContractSwitch(args: {
     const lt = types.get(key);
     return lt ? anchorFromEffectiveFrom(lt.effective_from) : JAN_1;
   };
-  const heldDays = assignedAt ? Math.floor((startOfDay(today).getTime() - startOfDay(assignedAt).getTime()) / 86400000) : Infinity;
+  const heldDays = assignedAt ? Math.floor((startOfDay(today).getTime() - appDay(assignedAt).getTime()) / 86400000) : Infinity;
   const hadContract = Object.keys(oldValues).length > 0;
   const mode: ContractSwitchPlan['mode'] = hadContract && heldDays < CONTRACT_SETTLEMENT_DAYS ? 'balanced' : 'normal';
 

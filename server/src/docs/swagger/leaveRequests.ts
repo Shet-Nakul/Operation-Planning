@@ -212,7 +212,7 @@ export const staffRequestsTag: OpenAPIV3.TagObject = {
     'time off is a LEAVE request (stored as `"V"`, Vacation). The aliases in these examples (`D` Day, `E` Early, `L` Late, `N` Night) are the seeded ' +
     'demo catalog; replace them with your own.\n\n' +
     '**Preferred shift**:\n\n' +
-    '- **Dates**: `start_date` must be the day after tomorrow (in `APP_TIMEZONE`, default UTC) or later: not a past day, today or tomorrow (400).\n' +
+    '- **Dates**: `start_date` must be the day after tomorrow (today in `APP_TIMEZONE`, e.g. Asia/Kolkata) or later: not a past day, today or tomorrow (400).\n' +
     '- **Balance**: the staff member must hold a PreferredShifts key with enough left. The number of days (start to end, inclusive) is taken off a ' +
     '`<yearly|monthly>Entitled[Name]PreferredShifts` key in the staff member\'s `availableEntitlements` ' +
     '(e.g. `yearlyEntitledPreferredShifts`, `monthlyEntitledPreferredShifts`; legacy `preferredShiftsPerYear` also works). ' +
@@ -385,7 +385,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
         '- **SHIFT PREFERENCE** (`request_category: "SHIFT"`, no `swap`): a preferred shift for the date range. `shift` is required and must be one of the ' +
         "`alias` of an ACTIVE shift in the organization's own Shift catalog (`GET /api/catalogs/shift`; the examples use the demo " +
         'catalog\'s `D`, `E`, `L`, `N`); nothing else is accepted. For time off use LEAVE. ' +
-        '`leave_type_key` must not be sent. `pool_id` is optional. `start_date` must be the day after tomorrow (in `APP_TIMEZONE`, default UTC) or later. ' +
+        '`leave_type_key` must not be sent. `pool_id` is optional. `start_date` must be the day after tomorrow (today in `APP_TIMEZONE`, e.g. Asia/Kolkata) or later. ' +
         '\n- **SWAP** (`request_category: "SHIFT"` + `swap`): ask a colleague to swap. `shift` = your own shift alias, ' +
         '`swap.target_staff_id` = the colleague, `swap.preferred_shift` = their shift alias you want. Needs the colleague to have a login, ' +
         'a supervisor and a hospital admin; no date limit, no entitlement used.\n\n' +
@@ -442,7 +442,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   type: 'string',
                   format: 'date',
                   example: '2027-01-10',
-                  description: 'Preferred shift: the day after tomorrow (in `APP_TIMEZONE`, default UTC) or later. LEAVE and swaps: any valid date.',
+                  description: 'Preferred shift: the day after tomorrow (today in `APP_TIMEZONE`, e.g. Asia/Kolkata) or later. LEAVE and swaps: any valid date.',
                 },
                 end_date: { type: 'string', format: 'date', example: '2027-01-12', description: 'On or after start_date; both days count' },
                 status: {

@@ -2,6 +2,7 @@ import prisma from '../models/prisma';
 import logger from '../config/logger';
 import { ContractType } from '@prisma/client';
 import { weightedConstraints } from '../config/schedulingConfig';
+import { appDay, appToday, appDateString } from '../config/appTime';
 
 function toFiniteNumber(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -60,13 +61,12 @@ export async function prepareSchedulePayload(
     // Determine start date and horizon.
     // Dirty trigger (triggerDate supplied): start from today, cover remaining days of current month.
     // Normal trigger (cron / manual): start from first day of next month, full month.
-    const currentDate = new Date();
+    const currentDate = appToday(); // calendar day in APP_TIMEZONE
     let startDate: Date;
     let numDays: number;
 
     if (options?.triggerDate) {
-      const td = options.triggerDate;
-      startDate = new Date(Date.UTC(td.getUTCFullYear(), td.getUTCMonth(), td.getUTCDate()));
+      startDate = appDay(options.triggerDate);
       // 1. Get the last day of NEXT month
       const defaultEnd = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 2, 0));
       const endDate = options.endDate && options.endDate > defaultEnd ? options.endDate : defaultEnd;
@@ -212,7 +212,7 @@ export async function prepareSchedulePayload(
       orderBy: [{ updated_by_at: 'asc' }, { id: 'asc' }],
     });
 
-    const formatRequestDay = (date: Date) => date.toISOString().split('T')[0];
+    const formatRequestDay = (date: Date) => appDateString(date);
     const getDatesBetween = (start: string, end: string) => {
       const dates: string[] = [];
       let current = new Date(`${start}T00:00:00Z`);
@@ -231,7 +231,7 @@ export async function prepareSchedulePayload(
       const poolId = typeof request.metadata?.pool_id === 'string' ? request.metadata.pool_id : null;
       const shift = request.metadata?.swap ? request.metadata.preferred_shift : request.shift_preference || "V";
       if (typeof shift !== 'string' || !shift) throw new Error(`Approved request ${request.id} is missing its requested shift`);
-      const requestDate = request.created_at ? formatRequestDay(new Date(request.created_at)) : formatRequestDay(new Date());
+      const requestDate = formatRequestDay(request.created_at ? new Date(request.created_at) : new Date());
 
       if (!acceptedRequestMap[staffExternalId]) {
         acceptedRequestMap[staffExternalId] = [];

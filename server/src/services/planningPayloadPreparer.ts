@@ -2,15 +2,16 @@ import prisma from '../models/prisma';
 import logger from '../config/logger';
 import { ContractType } from '@prisma/client';
 import { isExcludedFromPlanning } from '../utils/surgeryStatus';
+import { appDateTimeString, appToday } from '../config/appTime';
 
 function padTime(time: string): string {
   const [h, m] = time.split(':');
   return `${(h || '0').padStart(2, '0')}:${(m || '00').padStart(2, '0')}`;
 }
 
+/** Wall-clock "YYYY-MM-DDTHH:mm" in APP_TIMEZONE (same clock as business hours and surgery time windows). */
 function formatExecutionDatetime(date: Date): string {
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+  return appDateTimeString(date);
 }
 
 function formatDate(date: Date): string {
@@ -113,7 +114,7 @@ export async function prepareSurgeryPlanningPayloads(organizationId: number): Pr
     // execution_datetime's date through horizon * 2 + 1 days
     const planningDates: string[] = [];
     for (let i = 0; i <= horizon * 2; i++) {
-      planningDates.push(formatDate(addDays(executionDate, i)));
+      planningDates.push(formatDate(addDays(appToday(executionDate), i))); // calendar days in APP_TIMEZONE
     }
 
     const payloads: any[] = [];

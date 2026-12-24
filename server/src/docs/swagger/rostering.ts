@@ -115,7 +115,7 @@ export const rosteringDocs = {
         '',
         '**Target period depends on how the run was triggered:**',
         '- Cron / manual (`POST /api/rostering`): `start_date` = first day of next calendar month, `horizon` = full month length.',
-        '- Dirty auto-trigger: `start_date` = today (UTC), `horizon` = remaining days in current month including today.',
+        '- Dirty auto-trigger: `start_date` = today (in `APP_TIMEZONE`), `horizon` = remaining days in current month including today.',
         '',
         '**Auto-triggers:** Rostering also runs automatically every 10 s when the dirty counter for the org is > 0',
         '(incremented by create/update/delete on Staff, Contract, or ResourcePool). Dirty-triggered runs always use',

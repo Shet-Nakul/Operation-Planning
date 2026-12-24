@@ -247,7 +247,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
     <rect class="bx" x="410" y="20" width="240" height="74" stroke="#4ade80"/>
     <rect x="410" y="20" width="240" height="3" fill="#4ade80"/>
     <text class="t1" x="424" y="44">Accrual job</text>
-    <text class="t2" x="424" y="62">daily 00:01 UTC + at boot</text>
+    <text class="t2" x="424" y="62">daily 00:01 APP_TIMEZONE + at boot</text>
     <text class="t2" x="424" y="78">+ contract value per due period</text>
 
     <!-- Staff request -->
@@ -361,7 +361,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td>Other staff updates / same contract re-sent</td><td>No change</td><td>—</td><td class="where">updateStaff</td></tr>
       <tr><td><strong>Monthly top-up</strong></td><td>+ current contract value (<strong>only keys in both the contract and the staff balance</strong>), once per month on the leave type's <code>effective_from</code> day (1st if no leave type; 29–31 clamp to month end). <strong>Skipped for good</strong> if that date is &lt; 28 days after joining.</td><td>ACCRUAL</td><td class="where">entitlementAccrual · monthlyTopUpAllowed</td></tr>
       <tr><td><strong>Yearly top-up</strong></td><td>+ current contract value (<strong>only keys in both the contract and the staff balance</strong>), once a year on <code>effective_from</code> day+month (1 Jan if no leave type; 29 Feb → 28 Feb). Added to what's left — no reset, no cap.</td><td>ACCRUAL</td><td class="where">entitlementAccrual · currentPeriod</td></tr>
-      <tr><td><strong>Preferred shift applied</strong> (SHIFT, non-swap)</td><td>All checks pass → <strong>approved automatically</strong> (no supervisor) and − inclusive calendar days, <strong>at submission</strong>. Can't be withdrawn or re-reviewed afterwards. <code>start_date</code> must be the day after tomorrow or later (today in <code>APP_TIMEZONE</code>, default UTC) → else 400. Key: the body's <code>entitlement_key</code>, or the first held <code>&lt;yearly|monthly&gt;Entitled[Name]PreferredShifts</code> key with enough left, <strong>monthly before yearly</strong> (legacy <code>preferredShiftsPerYear</code> last). No such key → 400; 0 or too few → 409; nothing saved. Reaches 0 and not in the current contract → key removed.</td><td>— (request <code>metadata.entitlement_deduction</code>, <code>charged_on: "APPLY"</code>)</td><td class="where">createStaffRequest · planPreferredShiftCharge (staff row locked)</td></tr>
+      <tr><td><strong>Preferred shift applied</strong> (SHIFT, non-swap)</td><td>All checks pass → <strong>approved automatically</strong> (no supervisor) and − inclusive calendar days, <strong>at submission</strong>. Can't be withdrawn or re-reviewed afterwards. <code>start_date</code> must be the day after tomorrow or later (today in <code>APP_TIMEZONE</code>) → else 400. Key: the body's <code>entitlement_key</code>, or the first held <code>&lt;yearly|monthly&gt;Entitled[Name]PreferredShifts</code> key with enough left, <strong>monthly before yearly</strong> (legacy <code>preferredShiftsPerYear</code> last). No such key → 400; 0 or too few → 409; nothing saved. Reaches 0 and not in the current contract → key removed.</td><td>— (request <code>metadata.entitlement_deduction</code>, <code>charged_on: "APPLY"</code>)</td><td class="where">createStaffRequest · planPreferredShiftCharge (staff row locked)</td></tr>
       <tr><td><strong>Leave approved</strong></td><td>− inclusive calendar days from its <code>entitlement_key</code>. Too little → 409, nothing changes. Key missing → approved, no deduction. Reaches 0 and not in the current contract → key removed. (Preferred shifts still pending from before charge-on-apply are deducted here too.)</td><td>— (outcome in request <code>metadata.entitlement_deduction</code>)</td><td class="where">updateStaffRequest · planEntitlementDeduction</td></tr>
       <tr><td>Leave rejected / withdrawn (pending)</td><td>No change</td><td>—</td><td class="where">updateStaffRequest · deleteStaffRequest</td></tr>
       <tr><td>Contract edited</td><td><strong>No change</strong> to its staff. New/changed values only take effect at the next top-up (top-ups use the current contract value).</td><td>—</td><td class="where">contractsController</td></tr>
@@ -379,7 +379,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
     <div>
       <div class="sec-label" style="color:var(--out)">Explore</div>
       <div class="sec-title">Balance Simulator</div>
-      <div class="sec-desc">One staff member, one yearly leave key and one monthly leave key, simulated day by day with the server's rules (UTC). Pick a preset to see an edge case, or change the inputs.</div>
+      <div class="sec-desc">One staff member, one yearly leave key and one monthly leave key, simulated day by day with the server's rules (dates are days in <code>APP_TIMEZONE</code>). Pick a preset to see an edge case, or change the inputs.</div>
     </div>
   </div>
   <div class="sim">
@@ -433,7 +433,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <div class="lane-h"><b>Shift preference</b><span><code>request_category: "SHIFT"</code>, no <code>swap</code> · approved automatically</span></div>
       <div class="steps">
         <div class="step"><span class="q">Valid dates</span>start ≤ end, ≤ 1 year<span class="f">400</span></div><span class="arrow">→</span>
-        <div class="step"><span class="q">Not too soon</span>start ≥ day after tomorrow (today in <code>APP_TIMEZONE</code>, default UTC)<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Not too soon</span>start ≥ day after tomorrow (today in <code>APP_TIMEZONE</code>)<span class="f">400</span></div><span class="arrow">→</span>
         <div class="step"><span class="q">Catalog shift</span><code>shift</code> = ACTIVE Shift catalog alias (no O / V / names)<span class="f">400</span></div><span class="arrow">→</span>
         <div class="step"><span class="q">Key held</span>a <code>yearly|monthly…PreferredShifts</code> key (or the named <code>entitlement_key</code>)<span class="f">400</span></div><span class="arrow">→</span>
         <div class="step"><span class="q">Enough left</span>balance &gt; 0 and ≥ days (monthly first, then yearly)<span class="f">409</span></div><span class="arrow">→</span>
@@ -503,7 +503,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td>Key came from a previous contract only</td><td>Kept, but never topped up (top-ups use the current contract)</td><td><span class="tag t-note">by design</span></td></tr>
       <tr><td>Contract value 0</td><td>No top-up row</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Unused leave at the yearly top-up</td><td>Carried over without limit (added, never reset)</td><td><span class="tag t-lim">limitation</span></td></tr>
-      <tr><td>Time zone</td><td>Top-ups run in UTC (00:01 UTC); local midnight differs. (The shift-preference date rule uses <code>APP_TIMEZONE</code>, see below.)</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Time zone</td><td>Every date rule uses <code>APP_TIMEZONE</code> (<code>Asia/Kolkata</code>): top-ups run at 00:01 there, and joining day, period starts and contract-change days are its calendar days. Unset or invalid = UTC.</td><td><span class="tag t-note">by design</span></td></tr>
       <tr><td>Top-up and approval at the same moment</td><td>Both lock the staff row (<code>SELECT … FOR UPDATE</code>) — no lost update</td><td><span class="tag t-ok">handled</span></td></tr>
 
       <tr class="grp-row"><td colspan="3">All requests</td></tr>
@@ -528,7 +528,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td>Requests approved before entitlements existed</td><td>Not deducted (no back-fill)</td><td><span class="tag t-note">by design</span></td></tr>
       <tr class="grp-row"><td colspan="3">Shift preference requests</td></tr>
       <tr><td>Starts in the past, today or tomorrow</td><td>400 "start_date must be &lt;day after tomorrow&gt; or later"; the day after tomorrow is accepted</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Server in UTC, hospital in India (00:00–05:30 IST)</td><td>"Today" comes from <code>APP_TIMEZONE</code> (e.g. <code>Asia/Kolkata</code>); unset = UTC, so tomorrow could still be accepted in that window</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Server in UTC, hospital in India (00:00–05:30 IST)</td><td>"Today" comes from <code>APP_TIMEZONE</code> (<code>Asia/Kolkata</code>), so the date rule follows the hospital's midnight, not the server's. If it were unset (UTC), tomorrow could still be accepted in that window</td><td><span class="tag t-note">by design</span></td></tr>
       <tr><td><code>shift</code> is <code>O</code>, <code>V</code>, a shift <em>name</em> (Night) or an INACTIVE catalog shift</td><td>400 — only ACTIVE Shift catalog <em>aliases</em> (e.g. N); time off is a LEAVE request</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Staff member holds no <code>…PreferredShifts</code> key</td><td>400 "no preferred-shift entitlement"</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Balance is 0</td><td>409 "No preferred shifts left"</td><td><span class="tag t-ok">handled</span></td></tr>
@@ -739,7 +739,7 @@ function simulate(v){
       if(nc.M){ledger.add('M|'+periodOf('M',d));push(d,'Contract changed — monthly starts next period','M','0','this period keeps what it already got','skip')}
       contract=nc;assignedAt=d;
     }
-    // daily accrual run (00:01 UTC)
+    // daily accrual run (00:01 APP_TIMEZONE)
     for(const k of['Y','M']){
       const K=keys[k];if(!contract[k])continue;
       if(!K.act){continue}

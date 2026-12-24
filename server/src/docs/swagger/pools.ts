@@ -69,7 +69,7 @@ const poolResourceResponseSchema = {
       enum: ['AVAILABLE', 'RESERVED', 'BLOCKED', 'MAINTENANCE'],
       readOnly: true,
       description: [
-        'Live state computed at read time (UTC):',
+        'Live state computed at read time, using the current date and time in `APP_TIMEZONE`:',
         '1. `RESERVED` — if any ACTIVE reservation covers the current time today.',
         '2. `BLOCKED` — if the current day+time falls in a `block_bookings` window.',
         '3. Stored `status` otherwise.',
@@ -557,7 +557,7 @@ export const poolsDocs = {
       tags: ['HR Pool Resources'],
       summary: 'Create a reservation for an HR pool resource',
       description: [
-        'Books a specific date+time window for this physical resource. While the booking is ACTIVE and covers the current UTC time,',
+        'Books a specific date+time window for this physical resource. While the booking is ACTIVE and covers the current time (in `APP_TIMEZONE`),',
         '`current_state` on the resource will return `"RESERVED"` regardless of the stored `status` field.',
         '',
         'Use `reference_id` to link the reservation to an external entity (e.g. a `surgery_id`).',

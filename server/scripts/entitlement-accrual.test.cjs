@@ -1,4 +1,5 @@
 require('ts-node').register({ project: require('node:path').join(__dirname, '../tsconfig.json') });
+process.env.APP_TIMEZONE = 'UTC'; // the tests compute dates in UTC
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const prisma = require('../src/models/prisma').default;

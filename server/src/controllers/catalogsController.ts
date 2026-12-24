@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import logger from '../config/logger';
 import { slugify } from '../utils/slugify';
 import { getOrgFilter } from '../utils/getOrgFilter';
+import { appToday } from '../config/appTime';
 
 const nameRegex = /^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]{0,98}[\p{L}\p{M}]$/u;
 const nameValidationMessage = 'Name must start and end with a letter, can include spaces, apostrophes, periods, and dashes, and be between 2-100 characters long.';
@@ -362,7 +363,7 @@ export async function createLeaveType(req: Request, res: Response) {
         error: 'Could not derive entitlement_key from this name; please provide one, e.g. yearlyEntitledAnnualLeaves.',
       });
     }
-    const effective_from = validatedData.effective_from ?? `${new Date().getUTCFullYear()}-01-01`;
+    const effective_from = validatedData.effective_from ?? `${appToday().getUTCFullYear()}-01-01`;
     const leaveType = await prisma.leaveType.create({ data: { ...validatedData, entitlement_key, effective_from } });
     res.status(201).json({ success: true, data: leaveType, message: 'Leave type created successfully' });
   } catch (err: any) {

@@ -3,6 +3,7 @@ import prisma from '../models/prisma';
 import logger from '../config/logger';
 import { entitlementsFromConfiguration } from './staffEntitlements';
 import { accrualPeriodFor, leaveTypesByKey, LeaveTypeInfo, monthlyTopUpAllowed, periodKindOf } from './entitlementPeriods';
+import { appTimeZone, appToday } from '../config/appTime';
 
 /**
  * Periodic top-ups of Staff.availableEntitlements from the staff member's contract.
@@ -31,7 +32,7 @@ import { accrualPeriodFor, leaveTypesByKey, LeaveTypeInfo, monthlyTopUpAllowed, 
  */
 
 /** Apply every top-up that is due today and not yet recorded. Returns the number applied. */
-export async function runEntitlementAccrual(today: Date = new Date()): Promise<number> {
+export async function runEntitlementAccrual(today: Date = appToday()): Promise<number> {
   const contracts = await prisma.contract.findMany({ select: { organization_id: true, contract_id: true, configuration: true } });
   const contractValues = new Map(contracts.map((c) => [`${c.organization_id}|${c.contract_id}`, entitlementsFromConfiguration(c.configuration)]));
   const staffList = await prisma.staff.findMany({
@@ -91,7 +92,7 @@ export function startEntitlementAccrualScheduler(): void {
       .then((n) => { if (n) logger.info(`Entitlement accrual: ${n} top-up(s) applied`); })
       .catch((err) => logger.error('Entitlement accrual run failed', err));
 
-  cron.schedule('1 0 * * *', run, { timezone: 'UTC', noOverlap: true, name: 'entitlement-accrual' });
+  cron.schedule('1 0 * * *', run, { timezone: appTimeZone(), noOverlap: true, name: 'entitlement-accrual' });
   run(); // catch up anything missed while the server was down
-  logger.info('Entitlement accrual scheduler started (daily at 00:01 UTC: monthly keys on their effective-from day of month, yearly keys on their effective-from date)');
+  logger.info(`Entitlement accrual scheduler started (daily at 00:01 ${appTimeZone()}: monthly keys on their effective-from day of month, yearly keys on their effective-from date)`);
 }

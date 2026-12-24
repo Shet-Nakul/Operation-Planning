@@ -10,6 +10,7 @@ import { markPlanningDirty } from '../services/planningAutoTrigger';
 import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
 import { getProcessState } from '../services/schedulingProcessManager';
 import { swapInRosterViews, datesBetween, datesByMonth } from '../services/rosterSwap';
+import { appTimeZone, appToday } from '../config/appTime';
 
 const staffRequestSchema = z.object({
   staff_id: z.string(),
@@ -35,16 +36,10 @@ const staffRequestSchema = z.object({
 
 /**
  * Earliest start_date for a preferred shift: the day after tomorrow, so no one asks to change today's or
- * tomorrow's roster. "Today" is the calendar date in APP_TIMEZONE (IANA name, e.g. Asia/Kolkata), default UTC.
+ * tomorrow's roster. "Today" is the calendar date in APP_TIMEZONE (config/appTime.ts).
  */
-export function earliestPreferredShiftDate(now: Date = new Date(), timeZone: string = process.env.APP_TIMEZONE || 'UTC'): string {
-  let today: string;
-  try {
-    today = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  } catch {
-    today = now.toISOString().slice(0, 10); // unknown time zone name: fall back to UTC
-  }
-  const d = new Date(`${today}T00:00:00Z`);
+export function earliestPreferredShiftDate(now: Date = new Date(), timeZone: string = appTimeZone()): string {
+  const d = appToday(now, timeZone);
   d.setUTCDate(d.getUTCDate() + 2);
   return d.toISOString().slice(0, 10);
 }

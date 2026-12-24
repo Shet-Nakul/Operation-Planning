@@ -12,6 +12,7 @@ import { entitlementsForContract } from '../services/staffEntitlements';
 import { ContractSwitchPlan, leaveTypesByKey, planContractSwitch, prorateFirstGrant, recordEntitlementGrant } from '../services/entitlementPeriods';
 import { getOrgFilter } from '../utils/getOrgFilter';
 import { SUPER_ADMIN_ROLE } from '../middlewares/auth';
+import { appToday } from '../config/appTime';
 
 /** null if the ward is fine (or none was given); otherwise the 400 error message. */
 function canAccessOrganization(req: Request, organizationId: number): boolean {
@@ -281,7 +282,8 @@ export async function updateStaff(req: Request, res: Response) {
               select: { availableEntitlements: true, contract_assigned_at: true, created_at: true },
             });
             const types = await leaveTypesByKey(tx, existingStaff.organization_id);
-            const today = new Date();
+            const now = new Date();
+            const today = appToday(now); // calendar day in APP_TIMEZONE for the period rules
             const ledger = await tx.entitlementAccrual.findMany({
               where: { staff_id: existingStaff.id, entitlement_key: { in: Object.keys(oldValues) } },
               select: { entitlement_key: true, period: true },
@@ -297,7 +299,7 @@ export async function updateStaff(req: Request, res: Response) {
             });
             const updated = await tx.staff.update({
               where: { id: existingStaff.id },
-              data: { ...updateData, availableEntitlements: switchPlan.entitlements, contract_assigned_at: today },
+              data: { ...updateData, availableEntitlements: switchPlan.entitlements, contract_assigned_at: now },
             });
             // What the new contract added counts as this period's entitlement (0 for monthly keys,
             // which marks the period as done so the new monthly value starts next period).

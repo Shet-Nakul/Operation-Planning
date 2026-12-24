@@ -8,6 +8,7 @@ import { resolveWardName, checkWardInOrganization } from '../utils/resolveWardNa
 import { markPlanningDirty } from '../services/planningAutoTrigger';
 import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
 import { getOrgFilter } from '../utils/getOrgFilter';
+import { appDateString, appClockParts, appTimeString } from '../config/appTime';
 
 const demandMatrixItemSchema = z.object({
   shift: z.string(),
@@ -178,7 +179,7 @@ export async function getPoolById(req: Request, res: Response) {
     });
 
     const coverage = {
-      week_start: req.query.week_start || new Date().toISOString().split('T')[0],
+      week_start: req.query.week_start || appDateString(),
       rows: (latestDemand?.demand_matrix as any[] || []).map((row: any) => ({
         shift: row.shift,
         days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(day => ({
@@ -405,17 +406,17 @@ function generateReservationId(resourceId: string, seq: number): string {
 }
 
 // Computes a live current_state by checking active reservations and block_bookings
-// against the current UTC time, falling back to the stored status.
+// against the current time in APP_TIMEZONE, falling back to the stored status.
 function computeCurrentState(
   storedStatus: string,
   blockBookings: Array<{ day: string; start: string; end: string }>,
   activeReservations: Array<{ date: string; start_time: string; end_time: string; status: string }>
 ): string {
   const now = new Date();
-  const todayDate = now.toISOString().split('T')[0]; // YYYY-MM-DD UTC
+  const todayDate = appDateString(now); // YYYY-MM-DD in APP_TIMEZONE
   const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  const todayDay = days[now.getUTCDay()];
-  const currentTime = `${now.getUTCHours().toString().padStart(2, '0')}:${now.getUTCMinutes().toString().padStart(2, '0')}`;
+  const todayDay = days[appClockParts(now).weekday];
+  const currentTime = appTimeString(now);
 
   const isReservedNow = activeReservations.some(r =>
     r.status === 'ACTIVE' &&

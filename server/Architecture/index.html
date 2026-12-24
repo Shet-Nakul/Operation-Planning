@@ -243,9 +243,9 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
 
       <text class="h" x="280" y="364">BACKGROUND JOBS</text>
       <rect class="bx" x="280" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
-      <text class="t" x="290" y="394">Accrual</text><text class="s" x="290" y="410">cron 00:01 UTC</text><text class="s" x="290" y="424">+ at boot</text>
+      <text class="t" x="290" y="394">Accrual</text><text class="s" x="290" y="410">cron 00:01 IST</text><text class="s" x="290" y="424">+ at boot</text>
       <rect class="bx" x="402" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
-      <text class="t" x="412" y="394">Roster cron</text><text class="s" x="412" y="410">00:10 UTC</text><text class="s" x="412" y="424">schedule_date</text>
+      <text class="t" x="412" y="394">Roster cron</text><text class="s" x="412" y="410">00:10 IST</text><text class="s" x="412" y="424">schedule_date</text>
       <rect class="bx" x="524" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
       <text class="t" x="534" y="394">Sched trigger</text><text class="s" x="534" y="410">every 10 s</text><text class="s" x="534" y="424">dirty + swaps</text>
       <rect class="bx" x="646" y="374" width="114" height="60" rx="7" stroke="#f87171" stroke-dasharray="3,3"/>
@@ -482,7 +482,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <div>
       <div class="sec-label" style="color:var(--dept)">How it works</div>
       <div class="sec-title">Background jobs</div>
-      <div class="sec-desc">Started from <code>server.ts</code> when the server boots. Times are UTC. All state for the triggers is in memory and resets on restart.</div>
+      <div class="sec-desc">Started from <code>server.ts</code> when the server boots. Times and dates are in <code>APP_TIMEZONE</code> (Asia/Kolkata, IST). All state for the triggers is in memory and resets on restart.</div>
     </div>
   </div>
   <div class="jobs">

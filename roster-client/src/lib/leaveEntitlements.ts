@@ -124,6 +124,14 @@ export function inclusiveCalendarDays(startDate: string, endDate: string): numbe
   return Math.floor((end - start) / 86400000) + 1;
 }
 
+export function lastLeaveDate(startDate: string, balance: number | null): string | undefined {
+  if (!startDate || balance === null || !Number.isFinite(balance) || balance < 1) return undefined;
+  const date = new Date(`${startDate}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return undefined;
+  date.setUTCDate(date.getUTCDate() + Math.floor(balance) - 1);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : undefined;
+}
+
 export function formatEntitlementKeyLabel(key: string): string {
   const match = key.match(/^(?:yearly|monthly)Entitled(.+)Leaves$/);
   if (!match) return key;

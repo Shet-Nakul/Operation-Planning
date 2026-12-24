@@ -55,7 +55,7 @@ export default function StaffPortalPage({ orgName, onLogout, pendingApprovals, n
   const [error, setError] = useState('');
   const [activePage, setActivePage] = useState<'home' | 'team' | 'requests' | 'request-center' | 'profile'>('home');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const navLabelClass = sidebarCollapsed ? 'hidden' : 'hidden sm:inline';
+  const navLabelClass = sidebarCollapsed ? 'hidden' : 'inline';
 
   useEffect(() => {
     let cancelled = false;
@@ -78,12 +78,21 @@ export default function StaffPortalPage({ orgName, onLogout, pendingApprovals, n
   }, [organizationId, authUser?.email, profileRefresh]);
 
   const initials = useMemo(() => (authUser?.first_name || authUser?.email || 'U').slice(0, 1).toUpperCase(), [authUser]);
+  const navItems = [
+    { id: 'home' as const, label: 'Home', shortLabel: 'Home', icon: Home },
+    { id: 'profile' as const, label: 'My Profile', shortLabel: 'Profile', icon: UserRound },
+    { id: 'request-center' as const, label: 'Request Center', shortLabel: 'Requests', icon: CalendarCheck },
+    { id: 'requests' as const, label: 'My Request', shortLabel: 'My Request', icon: ClipboardList },
+    { id: 'team' as const, label: 'My Team', shortLabel: 'Team', icon: Users },
+  ];
+  const navAriaLabel = (item: typeof navItems[number]) => item.id === 'team' && pendingApprovals ? `My Team, ${pendingApprovals} requests require approval` : item.label;
+  const userName = displayName([authUser?.first_name, authUser?.last_name].filter(Boolean).join(' ')) || authUser?.email;
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <aside className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200 bg-white p-3 transition-[width] duration-300 motion-reduce:transition-none ${sidebarCollapsed ? 'w-20' : 'w-20 sm:w-56 sm:p-5'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-50 hidden md:flex flex-col border-r border-slate-200 bg-white transition-[width] duration-300 motion-reduce:transition-none ${sidebarCollapsed ? 'w-20 p-3' : 'w-56 p-5'}`}>
         <div className="mb-8">
-          <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2">
+          <div className={`flex items-center gap-2 ${sidebarCollapsed ? 'justify-center' : ''}`}>
             <div className="relative w-12 h-12 shrink-0 overflow-hidden">
               <img
                 src={karmarkerLogo}
@@ -92,31 +101,31 @@ export default function StaffPortalPage({ orgName, onLogout, pendingApprovals, n
                 style={{ clipPath: 'polygon(50.1% 17.2%, 70.4% 83.5%, 29.7% 83.5%)' }}
               />
             </div>
-            <div className={sidebarCollapsed ? 'hidden' : 'hidden sm:block text-left'}>
-              <h3 className="text-[9px] sm:text-[22px] font-black text-primary leading-none font-headline">Karmarker</h3>
-              <p className="mt-1 text-[9px] sm:text-sm font-extrabold text-blue-700">Rostering</p>
+            <div className={sidebarCollapsed ? 'hidden' : 'block text-left'}>
+              <h3 className="text-[22px] font-black text-primary leading-none font-headline">Karmarker</h3>
+              <p className="mt-1 text-sm font-extrabold text-blue-700">Rostering</p>
             </div>
           </div>
         </div>
         <nav aria-label="Staff navigation" className="flex-1 min-h-0 overflow-y-auto space-y-2">
-          {[{ id: 'home' as const, label: 'Home', icon: Home }, { id: 'profile' as const, label: 'My Profile', icon: UserRound }, { id: 'request-center' as const, label: 'Request Center', icon: CalendarCheck }, { id: 'requests' as const, label: 'My Request', icon: ClipboardList }, { id: 'team' as const, label: 'My Team', icon: Users }].map(item => <button key={item.id} type="button" title={item.label} aria-current={activePage === item.id ? 'page' : undefined} aria-label={item.id === 'team' && pendingApprovals ? `My Team, ${pendingApprovals} requests require approval` : item.label} onClick={() => setActivePage(item.id)} className={`relative flex w-full items-center gap-3 rounded-xl p-3 text-sm font-bold ${activePage === item.id ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'}`}>
+          {navItems.map(item => <button key={item.id} type="button" title={item.label} aria-current={activePage === item.id ? 'page' : undefined} aria-label={navAriaLabel(item)} onClick={() => setActivePage(item.id)} className={`relative flex w-full items-center gap-3 rounded-xl p-3 text-sm font-bold ${sidebarCollapsed ? 'justify-center' : ''} ${activePage === item.id ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'}`}>
             <item.icon size={20} className="shrink-0" /><span className={navLabelClass}>{item.label}</span>
-            {item.id === 'team' && pendingApprovals > 0 && <span className={`absolute right-0 top-0 ${sidebarCollapsed ? '' : 'sm:static sm:ml-auto'} flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] text-white`}>{pendingApprovals}</span>}
+            {item.id === 'team' && pendingApprovals > 0 && <span className={`${sidebarCollapsed ? 'absolute right-0 top-0' : 'ml-auto'} flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] text-white`}>{pendingApprovals}</span>}
           </button>)}
         </nav>
         <div className="mt-auto shrink-0 border-t border-slate-200 pt-4 space-y-1">
-          <button type="button" onClick={onLogout} aria-label="Sign out" title="Sign out" className="flex w-full items-center gap-3 rounded-xl p-3 text-sm font-bold text-red-700 hover:bg-red-50">
+          <button type="button" onClick={onLogout} aria-label="Sign out" title="Sign out" className={`flex w-full items-center gap-3 rounded-xl p-3 text-sm font-bold text-red-700 hover:bg-red-50 ${sidebarCollapsed ? 'justify-center' : ''}`}>
             <LogOut size={20} className="shrink-0" /><span className={navLabelClass}>Sign out</span>
           </button>
-          <button type="button" onClick={() => setSidebarCollapsed(previous => !previous)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} className="hidden sm:flex w-full items-center gap-3 rounded-xl p-3 text-sm font-bold text-slate-600 hover:bg-slate-50">
+          <button type="button" onClick={() => setSidebarCollapsed(previous => !previous)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} className={`flex w-full items-center gap-3 rounded-xl p-3 text-sm font-bold text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? 'justify-center' : ''}`}>
             {sidebarCollapsed ? <PanelLeftOpen size={20} className="shrink-0" /> : <PanelLeftClose size={20} className="shrink-0" />}
             <span className={navLabelClass}>Collapse sidebar</span>
           </button>
         </div>
       </aside>
-      <div className={`min-w-0 transition-[margin] duration-300 motion-reduce:transition-none ${sidebarCollapsed ? 'ml-20' : 'ml-20 sm:ml-56'}`}>
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-100">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div className={`min-w-0 transition-[margin] duration-300 motion-reduce:transition-none ${sidebarCollapsed ? 'md:ml-20' : 'md:ml-56'}`}>
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-100 pt-[env(safe-area-inset-top)]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0"><Hospital size={18} aria-hidden="true" /></div>
             <div className="min-w-0">
@@ -124,19 +133,18 @@ export default function StaffPortalPage({ orgName, onLogout, pendingApprovals, n
               <p className="text-[11px] text-slate-500 truncate">My Schedule & Requests</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2.5">
-              <div className="text-right leading-tight">
-                <p className="text-xs font-bold text-slate-900">{displayName([authUser?.first_name, authUser?.last_name].filter(Boolean).join(' ')) || authUser?.email}</p>
-                <p className="text-[10px] text-slate-400">{authUser?.email}</p>
-              </div>
-              <button type="button" aria-label="Profile avatar" title="View my profile" onClick={() => setActivePage('profile')} className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold">{initials}</button>
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="hidden sm:block text-right leading-tight">
+              <p className="text-xs font-bold text-slate-900">{userName}</p>
+              <p className="text-[10px] text-slate-400">{authUser?.email}</p>
             </div>
+            <button type="button" aria-label="Profile avatar" title="View my profile" onClick={() => setActivePage('profile')} className="w-9 h-9 md:w-8 md:h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold">{initials}</button>
+            <button type="button" onClick={onLogout} aria-label="Sign out" title="Sign out" className="md:hidden w-9 h-9 rounded-full text-red-700 hover:bg-red-50 flex items-center justify-center"><LogOut size={18} /></button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 md:pt-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8">
         {notificationError && <p role="alert" className="mb-4 text-sm text-red-700">Unable to refresh approval notifications: {notificationError}</p>}
         {activePage === 'team' ? <SupervisorRequestsPage directReportsOnly /> : <>
           {loading && <p className="text-sm text-slate-500" role="status">Loading your staff information...</p>}
@@ -149,6 +157,21 @@ export default function StaffPortalPage({ orgName, onLogout, pendingApprovals, n
         </>}
       </main>
       </div>
+      <nav aria-label="Staff mobile navigation" className="md:hidden fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-5">
+          {navItems.map(item => {
+            const active = activePage === item.id;
+            return <button key={item.id} type="button" aria-current={active ? 'page' : undefined} aria-label={navAriaLabel(item)} onClick={() => setActivePage(item.id)} className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[10px] font-bold ${active ? 'text-blue-700' : 'text-slate-500'}`}>
+              {active && <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-blue-600" />}
+              <span className="relative">
+                <item.icon size={20} />
+                {item.id === 'team' && pendingApprovals > 0 && <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] text-white">{pendingApprovals}</span>}
+              </span>
+              <span className="max-w-full truncate">{item.shortLabel}</span>
+            </button>;
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

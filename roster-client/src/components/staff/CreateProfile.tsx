@@ -6,6 +6,7 @@ import { StaffMember, ScheduleBlock, EffortRole, formatEffortRoleLabel, schedule
 import { AppStoreContext } from "../../context/AppStoreContext";
 import { PROFESSIONAL_TITLES } from "./constants";
 import CatalogSelect from "../ui/CatalogSelect";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { createStaff, getCatalogDepartments, getCatalogShifts, getPools, type ServerDepartment, type ServerPoolListItem, type ServerShift } from "../../lib/api";
 import { activeCatalogOptions } from "../../lib/staffAssignments";
 
@@ -18,6 +19,7 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
   const context = useContext(AppStoreContext);
   if (!context) throw new Error('AppStoreContext not found');
   const { store, activeOrgId, pushToast, updateSettings } = context;
+  const [confirm, confirmDialog] = useConfirm();
   const contracts = store.contracts || [];
   const existingStaff = store.staff || [];
   const [catalogDepartments, setCatalogDepartments] = useState<ServerDepartment[]>([]);
@@ -558,6 +560,7 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
       exit={{ opacity: 0, y: -20 }}
       className="max-w-6xl mx-auto pt-6 pb-4"
     >
+      {confirmDialog}
       <header className="mb-12">
         <div className="flex items-center gap-2 text-slate-400 text-sm mb-2">
           <span className="hover:text-blue-600 cursor-pointer" onClick={onCancel}>Personnel Library</span>
@@ -956,7 +959,11 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
                       </div>
                       <div className="col-span-1 text-right">
                         <button 
-                          onClick={() => removeEffortRole(role.id)}
+                          type="button"
+                          aria-label={`Delete ${formatEffortRoleLabel(role)}`}
+                          onClick={async () => {
+                            if (await confirm({ title: 'Delete effort role?', message: <>Delete <span className="font-semibold">{formatEffortRoleLabel(role)}</span>? Schedule blocks assigned to this role will also be removed.</>, confirmLabel: 'Delete', tone: 'danger' })) removeEffortRole(role.id);
+                          }}
                           className="p-2 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all opacity-0 group-hover:opacity-100"
                         >
                           <Trash2 size={16} />

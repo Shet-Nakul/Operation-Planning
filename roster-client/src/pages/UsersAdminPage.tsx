@@ -4,6 +4,7 @@ import { Eye, EyeOff, Plus, RefreshCw, Save, Search, Trash2, X, Pencil, Users, U
 import { AppStoreContext } from '../context/AppStoreContext';
 import CatalogSelect from '../components/ui/CatalogSelect';
 import { DirectoryPagination } from '../components/ui/DirectoryPagination';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import { cn } from '../lib/utils';
 import {
   createUser,
@@ -40,7 +41,9 @@ type EditDraft = {
 export default function UsersAdminPage() {
   const app = useContext(AppStoreContext);
   const pushToast = app?.pushToast;
+  const [confirm, confirmDialog] = useConfirm();
 
+  const [userView, setUserView] = useState<'directory' | 'create'>('directory');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [filterOrgId, setFilterOrgId] = useState<string>('all');
@@ -72,6 +75,7 @@ export default function UsersAdminPage() {
     is_active: true,
   });
   const [creating, setCreating] = useState(false);
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<EditDraft>({
@@ -184,9 +188,11 @@ export default function UsersAdminPage() {
     return (
       createDraft.first_name.trim() !== '' &&
       createDraft.email.trim() !== '' &&
+      createDraft.password.length >= 6 &&
+      createDraft.password.trim() !== '' &&
       createDraft.role_id.trim() !== ''
     );
-  }, [createDraft.email, createDraft.first_name, createDraft.role_id, creating]);
+  }, [createDraft.email, createDraft.first_name, createDraft.password, createDraft.role_id, creating]);
 
   const create = async () => {
     if (!canCreate) return;
@@ -196,7 +202,7 @@ export default function UsersAdminPage() {
         first_name: createDraft.first_name.trim(),
         last_name: createDraft.last_name.trim() || undefined,
         email: createDraft.email.trim(),
-        password: createDraft.password.trim() || undefined,
+        password: createDraft.password,
         role_id: Number(createDraft.role_id),
         organization_id: createDraft.organization_id.trim() ? Number(createDraft.organization_id) : undefined,
         is_active: createDraft.is_active,
@@ -205,6 +211,7 @@ export default function UsersAdminPage() {
       setRevealedTempPassword((s) => ({ ...s, [created.id]: false }));
       pushToast?.('User created.');
       setCreateDraft((s) => ({ ...s, first_name: '', last_name: '', email: '', password: '' }));
+      setShowCreatePassword(false);
       setRefreshTick((x) => x + 1);
     } catch (e: any) {
       pushToast?.(e?.message ?? 'Create failed');
@@ -262,9 +269,10 @@ export default function UsersAdminPage() {
     }
   };
 
-  const remove = async (id: number) => {
-    const ok = globalThis.confirm?.('Delete this user?') ?? true;
-    if (!ok) return;
+  const remove = async (user: ServerUser) => {
+    const name = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.email;
+    if (!await confirm({ title: 'Delete user?', message: <>Delete <span className="font-semibold">{name}</span>? This cannot be undone.</>, confirmLabel: 'Delete', tone: 'danger' })) return;
+    const id = user.id;
     try {
       await deleteUserById(id);
       pushToast?.('User deleted.');
@@ -303,75 +311,164 @@ export default function UsersAdminPage() {
         ].map(metric => <div key={metric.label} className="flex items-center gap-4 rounded-2xl border border-slate-200/50 bg-white p-5 shadow-sm"><div className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', metric.color)}><metric.icon size={21} /></div><div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{metric.label}</p><p className="mt-1 text-2xl font-extrabold text-slate-900">{metric.value}</p></div></div>)}
       </section>
 
-      <section aria-labelledby="create-user-heading" className="overflow-hidden rounded-2xl border border-slate-200/50 bg-white shadow-sm">
-        <div className="border-b border-slate-100 px-6 py-5"><h3 id="create-user-heading" className="flex items-center gap-2 text-base font-bold text-slate-900"><Plus size={18} className="text-primary" />Create User</h3><p className="mt-1 text-xs text-slate-500">Add a staff account and assign organization access</p></div>
-        <div className="p-6">
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-            <input
-              aria-label="New user first name"
-              value={createDraft.first_name}
-              onChange={(e) => setCreateDraft((s) => ({ ...s, first_name: e.target.value }))}
-              placeholder="First name"
-              className="h-11 px-4 rounded-t-xl bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 outline-none text-sm font-semibold text-slate-800"
-            />
-            <input
-              aria-label="New user last name"
-              value={createDraft.last_name}
-              onChange={(e) => setCreateDraft((s) => ({ ...s, last_name: e.target.value }))}
-              placeholder="Last name"
-              className="h-11 px-4 rounded-t-xl bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 outline-none text-sm font-semibold text-slate-800"
-            />
-            <input
-              aria-label="New user email"
-              value={createDraft.email}
-              onChange={(e) => setCreateDraft((s) => ({ ...s, email: e.target.value }))}
-              placeholder="Email"
-              type="email"
-              className="h-11 px-4 rounded-t-xl bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 outline-none text-sm font-semibold text-slate-800 md:col-span-2"
-            />
-            <div className="flex flex-col md:flex-row gap-3 md:col-span-6">
-              <CatalogSelect
-                value={createDraft.role_id}
-                onChange={(value) => setCreateDraft((s) => ({ ...s, role_id: value }))}
-                disabled={metaLoading}
-                options={assignableRoles.map((r) => ({ value: String(r.id), label: r.name }))}
-                placeholder="Select role"
-                emptyLabel="No roles"
-                className="w-full md:w-64"
-              />
-              <CatalogSelect
-                value={createDraft.organization_id}
-                onChange={(value) => setCreateDraft((s) => ({ ...s, organization_id: value }))}
-                disabled={metaLoading}
-                options={orgs.map((o) => ({ value: String(o.id), label: `${o.name} (#${o.id})` }))}
-                placeholder="No organization"
-                allowClear
-                clearLabel="No organization"
-                className="w-full md:w-72"
-              />
-              <label className="h-11 px-4 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold text-slate-700 inline-flex items-center gap-2 w-full md:w-auto">
+      <nav aria-label="User views" className="flex w-fit max-w-full gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+        <button
+          type="button"
+          aria-pressed={userView === 'directory'}
+          onClick={() => setUserView('directory')}
+          className={cn('inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition-colors', userView === 'directory' ? 'bg-white text-primary shadow-sm' : 'text-slate-600 hover:text-slate-900')}
+        >
+          <Users size={16} /> User directory
+        </button>
+        <button
+          type="button"
+          aria-pressed={userView === 'create'}
+          onClick={() => setUserView('create')}
+          className={cn('inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition-colors', userView === 'create' ? 'bg-white text-primary shadow-sm' : 'text-slate-600 hover:text-slate-900')}
+        >
+          <Plus size={16} /> Create user
+        </button>
+      </nav>
+
+      {userView === 'create' && <section aria-labelledby="create-user-heading" className="overflow-hidden rounded-2xl border border-slate-200/50 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-6 py-5">
+          <h3 id="create-user-heading" className="flex items-center gap-2 text-base font-bold text-slate-900"><Plus size={18} className="text-primary" />Create User</h3>
+          <p className="mt-1 text-xs text-slate-500">Add an account and choose its access settings.</p>
+        </div>
+        <div className="space-y-7 p-6">
+          <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900">Account details</h4>
+              <p className="mt-1 text-xs leading-5 text-slate-500">Enter the user's details and set a password.</p>
+            </div>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <label htmlFor="create-user-first-name" className="block text-xs font-bold text-slate-700">First name <span className="text-rose-600">*</span></label>
+                <input
+                  id="create-user-first-name"
+                  value={createDraft.first_name}
+                  onChange={(e) => setCreateDraft((s) => ({ ...s, first_name: e.target.value }))}
+                  placeholder="Enter first name"
+                  autoComplete="given-name"
+                  className="h-12 w-full rounded-t-xl border-0 border-b-2 border-slate-100 bg-slate-50 px-4 text-sm font-semibold text-slate-800 outline-none transition-colors focus:border-primary focus:ring-0"
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="create-user-last-name" className="block text-xs font-bold text-slate-700">Last name <span className="font-normal text-slate-400">(optional)</span></label>
+                <input
+                  id="create-user-last-name"
+                  value={createDraft.last_name}
+                  onChange={(e) => setCreateDraft((s) => ({ ...s, last_name: e.target.value }))}
+                  placeholder="Enter last name"
+                  autoComplete="family-name"
+                  className="h-12 w-full rounded-t-xl border-0 border-b-2 border-slate-100 bg-slate-50 px-4 text-sm font-semibold text-slate-800 outline-none transition-colors focus:border-primary focus:ring-0"
+                />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <label htmlFor="create-user-email" className="block text-xs font-bold text-slate-700">Email address <span className="text-rose-600">*</span></label>
+                <input
+                  id="create-user-email"
+                  value={createDraft.email}
+                  onChange={(e) => setCreateDraft((s) => ({ ...s, email: e.target.value }))}
+                  placeholder="name@example.com"
+                  type="email"
+                  autoComplete="email"
+                  className="h-12 w-full rounded-t-xl border-0 border-b-2 border-slate-100 bg-slate-50 px-4 text-sm font-semibold text-slate-800 outline-none transition-colors focus:border-primary focus:ring-0"
+                />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <label htmlFor="create-user-password" className="block text-xs font-bold text-slate-700">Password <span className="text-rose-600">*</span></label>
+                <div className="relative">
+                  <input
+                    id="create-user-password"
+                    type={showCreatePassword ? 'text' : 'password'}
+                    value={createDraft.password}
+                    onChange={(e) => setCreateDraft((s) => ({ ...s, password: e.target.value }))}
+                    placeholder="Enter a password"
+                    autoComplete="new-password"
+                    aria-describedby="create-user-password-help"
+                    className="h-12 w-full rounded-t-xl border-0 border-b-2 border-slate-100 bg-slate-50 pl-4 pr-12 text-sm font-semibold text-slate-800 outline-none transition-colors focus:border-primary focus:ring-0"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!showCreatePassword && !await confirm({ title: 'Reveal password?', message: 'The password will be shown as plain text on screen.', confirmLabel: 'Reveal' })) return;
+                      setShowCreatePassword((value) => !value);
+                    }}
+                    aria-label={showCreatePassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+                  >
+                    {showCreatePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+                <p id="create-user-password-help" className="text-xs text-slate-500">Use at least 6 characters. Share the password securely with the user.</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-5 border-t border-slate-100 pt-7 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900">Access settings</h4>
+              <p className="mt-1 text-xs leading-5 text-slate-500">Choose the user's role and organization.</p>
+            </div>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <label htmlFor="create-user-role" className="block text-xs font-bold text-slate-700">Role <span className="text-rose-600">*</span></label>
+                <CatalogSelect
+                  id="create-user-role"
+                  value={createDraft.role_id}
+                  onChange={(value) => setCreateDraft((s) => ({ ...s, role_id: value }))}
+                  disabled={metaLoading}
+                  options={assignableRoles.map((r) => ({ value: String(r.id), label: r.name }))}
+                  placeholder="Select role"
+                  emptyLabel="No roles"
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="create-user-organization" className="block text-xs font-bold text-slate-700">Organization <span className="font-normal text-slate-400">(optional)</span></label>
+                <CatalogSelect
+                  id="create-user-organization"
+                  value={createDraft.organization_id}
+                  onChange={(value) => setCreateDraft((s) => ({ ...s, organization_id: value }))}
+                  disabled={metaLoading}
+                  options={orgs.map((o) => ({ value: String(o.id), label: `${o.name} (#${o.id})` }))}
+                  placeholder="No organization"
+                  allowClear
+                  clearLabel="No organization"
+                />
+              </div>
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 sm:col-span-2">
                 <input
                   type="checkbox"
                   checked={createDraft.is_active}
                   onChange={(e) => setCreateDraft((s) => ({ ...s, is_active: e.target.checked }))}
+                  className="mt-0.5 h-4 w-4 accent-primary"
                 />
-                Active
+                <span>
+                  <span className="block text-sm font-bold text-slate-700">Active account</span>
+                  <span className="mt-1 block text-xs text-slate-500">Enable access for this user.</span>
+                </span>
               </label>
-              <button
-                type="button"
-                disabled={!canCreate}
-                onClick={() => create()}
-                className="h-11 px-4 rounded-xl bg-primary text-on-primary font-extrabold text-sm hover:opacity-95 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 shrink-0 w-full md:w-auto"
-              >
-                <Plus size={16} />
-                Add
-              </button>
             </div>
           </div>
         </div>
-      </section>
+        <div className="flex flex-col gap-4 border-t border-slate-100 bg-slate-50/50 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold text-slate-600"><span className="text-rose-600">*</span> Required fields</p>
+          </div>
+          <button
+            type="button"
+            disabled={!canCreate}
+            onClick={() => create()}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Plus size={16} />
+            {creating ? 'Creating user…' : 'Create user'}
+          </button>
+        </div>
+      </section>}
 
-      <section aria-labelledby="user-directory-heading" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/50 bg-white shadow-sm">
+      {userView === 'directory' && <section aria-labelledby="user-directory-heading" className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/50 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-6 py-5"><h3 id="user-directory-heading" className="flex items-center gap-2 text-base font-bold text-slate-900"><Users size={18} className="text-primary" />User Directory</h3><p className="mt-1 text-xs text-slate-500">Manage accounts and credentials. Search covers all users, not just the current page.</p></div>
         <div className="px-6 py-3 border-b border-slate-200 bg-slate-50/40">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -487,11 +584,8 @@ export default function UsersAdminPage() {
                               </div>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (!isTempPasswordRevealed) {
-                                    const ok = globalThis.confirm?.('Reveal password text?') ?? true;
-                                    if (!ok) return;
-                                  }
+                                onClick={async () => {
+                                  if (!isTempPasswordRevealed && !await confirm({ title: 'Reveal password?', message: 'The password will be shown as plain text on screen.', confirmLabel: 'Reveal' })) return;
                                   setRevealedTempPassword((s) => ({ ...s, [u.id]: !isTempPasswordRevealed }));
                                 }}
                                 className="text-slate-500 hover:text-slate-700"
@@ -501,7 +595,7 @@ export default function UsersAdminPage() {
                                 {isTempPasswordRevealed ? <EyeOff size={16} /> : <Eye size={16} />}
                               </button>
                               </div>
-                              <button type="button" onClick={() => pushToast?.('Email delivery is not configured yet. Share the generated credentials securely.')} className="text-xs font-bold text-primary hover:underline">Send credentials by email</button>
+                              <button type="button" onClick={() => pushToast?.('Email delivery is not configured yet. Share the credentials securely.')} className="text-xs font-bold text-primary hover:underline">Send credentials by email</button>
                             </div>
                           ) : (
                             <div className="text-sm font-semibold text-slate-400">—</div>
@@ -533,7 +627,7 @@ export default function UsersAdminPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => remove(u.id)}
+                              onClick={() => void remove(u)}
                               className="h-9 px-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-extrabold text-xs hover:bg-rose-100 transition-colors inline-flex items-center gap-2"
                               disabled={isEditing}
                             >
@@ -603,11 +697,8 @@ export default function UsersAdminPage() {
                                     />
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        if (!showEditPassword) {
-                                          const ok = globalThis.confirm?.('Reveal password text?') ?? true;
-                                          if (!ok) return;
-                                        }
+                                      onClick={async () => {
+                                        if (!showEditPassword && !await confirm({ title: 'Reveal password?', message: 'The password will be shown as plain text on screen.', confirmLabel: 'Reveal' })) return;
                                         setShowEditPassword((v) => !v);
                                       }}
                                       className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
@@ -685,7 +776,8 @@ export default function UsersAdminPage() {
 
         {debouncedSearch && <p className="border-t border-slate-100 px-6 py-3 text-xs text-slate-500">{total} matching users</p>}
         <DirectoryPagination page={page} totalPages={totalPages} total={total} limit={limit} label="users" disabled={isLoading} onChange={setPage} />
-      </section>
+      </section>}
+      {confirmDialog}
     </motion.div>
   );
 }

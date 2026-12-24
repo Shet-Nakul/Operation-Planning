@@ -12,6 +12,7 @@ import StaffRequestCenter from "./StaffRequestCenter";
 import EmployeeCalendar from "./EmployeeCalendar";
 import { getStaffRequests, type StaffRequest } from '../../services/api-staff-requests';
 import CatalogSelect from "../ui/CatalogSelect";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { activeCatalogOptions } from "../../lib/staffAssignments";
 
 interface ProfileDetailProps {
@@ -35,6 +36,7 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
   const { store, activeOrgId, replaceContracts } = context;
 
   const [viewMode, setViewMode] = useState<'profile' | 'requests'>('profile');
+  const [confirm, confirmDialog] = useConfirm();
   const [staffRequests, setStaffRequests] = useState<StaffRequest[]>([]);
   const [requestsRefresh, setRequestsRefresh] = useState(0);
   const [requestsError, setRequestsError] = useState('');
@@ -436,6 +438,7 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
       exit={{ opacity: 0, x: -20 }}
       className="space-y-8 pb-12"
     >
+      {confirmDialog}
       {viewMode === 'requests' ? (
         <>
           {/* Request Center Header */}
@@ -643,7 +646,10 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
           </button>
           <button
             className="px-6 py-8 bg-orange-50 text-orange-700 font-bold rounded-xl border border-orange-200 flex flex-col items-center gap-1 h-auto transition-colors hover:bg-orange-100"
-            onClick={() => onArchive?.(member.id)}
+            onClick={async () => {
+              if (!onArchive) return;
+              if (await confirm({ title: 'Delete staff profile?', message: <>Delete <span className="font-semibold">{member.name}</span>'s profile? This cannot be undone.</>, confirmLabel: 'Delete', tone: 'danger' })) await onArchive(member.id);
+            }}
             disabled={!canEdit}
           >
             <Archive size={20} />

@@ -16,7 +16,7 @@ import {
 import { ViewState, type ResourcePool } from '../hr-pool/types';
 import { motion } from 'motion/react';
 import { cn } from '../../lib/utils';
-import { getCatalogDepartments, getPools } from '../../lib/api';
+import { getCatalogDepartments, getPools, type ServerPoolListItem } from '../../lib/api';
 import { useAppStore } from '../../context/AppStoreContext';
 
 interface PoolDirectoryProps {
@@ -24,7 +24,7 @@ interface PoolDirectoryProps {
   onSelectPool: (poolId: string) => void;
 }
 
-function toUiPool(p: any, departmentNameById: Map<number, string>): ResourcePool {
+function toUiPool(p: ServerPoolListItem, departmentNameById: Map<number, string>): ResourcePool {
   const meta = (p?.metadata ?? {}) as any;
   const status = meta?.status === 'draft' || meta?.status === 'warning' || meta?.status === 'active' ? meta.status : 'active';
   const deptName =
@@ -34,9 +34,11 @@ function toUiPool(p: any, departmentNameById: Map<number, string>): ResourcePool
         ? (departmentNameById.get(Number(p.department_id)) ?? '')
         : '';
   return {
-    id: String(p.pool_id ?? p.poolId ?? ''),
-    name: String(p.pool_name ?? p.poolName ?? ''),
+    id: String(p.pool_id ?? ''),
+    name: String(p.pool_name ?? ''),
     department: String(deptName),
+    wardId: p.ward_id ?? null,
+    ward: p.ward ?? null,
     location: String(p.location ?? ''),
     totalMembers: Number(p.total_members ?? 0),
     weeklyHours: Number(p.weekly_hours ?? 0),
@@ -58,6 +60,7 @@ export const PoolDirectory: React.FC<PoolDirectoryProps> = ({ onNavigate, onSele
   const [searchTerm, setSearchTerm] = useState('');
   const [skillFilter, setSkillFilter] = useState('All Skill Types');
   const [deptFilter, setDeptFilter] = useState('All Departments');
+  const [wardFilter, setWardFilter] = useState('');
 
   const departmentNameById = useMemo(() => {
     const rows = catalogDepartments.length > 0 ? catalogDepartments : (store.settings?.catalogs?.departments ?? []);
@@ -77,6 +80,14 @@ export const PoolDirectory: React.FC<PoolDirectoryProps> = ({ onNavigate, onSele
       .map((p) => String(p.primarySkill ?? '').trim())
       .filter(Boolean);
     return Array.from(new Set(fromPools)).sort((a, b) => a.localeCompare(b));
+  }, [resourcePools]);
+
+  const wardOptions = useMemo(() => {
+    const wards = new Map<number, string>();
+    resourcePools.forEach((pool) => {
+      if (pool.wardId != null) wards.set(pool.wardId, pool.ward || `Ward ${pool.wardId}`);
+    });
+    return Array.from(wards, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [resourcePools]);
 
   useEffect(() => {
@@ -125,19 +136,24 @@ export const PoolDirectory: React.FC<PoolDirectoryProps> = ({ onNavigate, onSele
         pool.id.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesSkill = skillFilter === 'All Skill Types' || pool.primarySkill === skillFilter;
       const matchesDept = deptFilter === 'All Departments' || pool.department === deptFilter;
-      return matchesSearch && matchesSkill && matchesDept;
+      const matchesWard = wardFilter === '' || (wardFilter === 'unassigned'
+        ? pool.wardId == null
+        : String(pool.wardId) === wardFilter);
+      return matchesSearch && matchesSkill && matchesDept && matchesWard;
     });
-  }, [resourcePools, searchTerm, skillFilter, deptFilter]);
+  }, [resourcePools, searchTerm, skillFilter, deptFilter, wardFilter]);
 
   const hasActiveFilters =
     searchTerm.trim() !== '' ||
     skillFilter !== 'All Skill Types' ||
-    deptFilter !== 'All Departments';
+    deptFilter !== 'All Departments' ||
+    wardFilter !== '';
 
   const resetFilters = () => {
     setSearchTerm('');
     setSkillFilter('All Skill Types');
     setDeptFilter('All Departments');
+    setWardFilter('');
   };
 
   const getIcon = (iconName: string) => {
@@ -185,7 +201,7 @@ export const PoolDirectory: React.FC<PoolDirectoryProps> = ({ onNavigate, onSele
             Clear Filters
           </button>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <div>
             <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Search Pool</label>
             <div className="relative">
@@ -225,6 +241,19 @@ export const PoolDirectory: React.FC<PoolDirectoryProps> = ({ onNavigate, onSele
               ))}
             </select>
           </div>
+          <div>
+            <label htmlFor="pool-ward-filter" className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Ward</label>
+            <select
+              id="pool-ward-filter"
+              value={wardFilter}
+              onChange={(e) => setWardFilter(e.target.value)}
+              className="w-full px-4 py-2.5 bg-white border border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary rounded-xl text-sm shadow-sm outline-none transition-all"
+            >
+              <option value="">All Wards</option>
+              <option value="unassigned">No ward</option>
+              {wardOptions.map((ward) => <option key={ward.id} value={String(ward.id)}>{ward.name}</option>)}
+            </select>
+          </div>
         </div>
       </section>
 
@@ -261,6 +290,7 @@ export const PoolDirectory: React.FC<PoolDirectoryProps> = ({ onNavigate, onSele
                       {pool.department}
                     </span>
                     <h3 className="text-2xl font-bold text-slate-900 leading-tight">{pool.name}</h3>
+                    <p className="text-sm text-slate-500">Ward: {pool.ward || (pool.wardId != null ? `Ward ${pool.wardId}` : 'Not assigned')}</p>
                     <div className="flex items-center gap-2 text-slate-400 text-sm">
                       <MapPin className="w-4 h-4" />
                       <span>{pool.location}</span>

@@ -1,5 +1,6 @@
 import { CalendarCheck, Trash2 } from 'lucide-react';
 import CatalogSelect from '../../ui/CatalogSelect';
+import { useConfirm } from '../../ui/ConfirmDialog';
 import type { ServerLeaveType } from '../../../services/api-catalogs';
 import {
   PREFERRED_SHIFTS_KEY,
@@ -21,6 +22,7 @@ interface AnnualEntitlementsProps {
 }
 
 export default function AnnualEntitlements({ entitlements, setEntitlements, leaveTypes }: AnnualEntitlementsProps) {
+  const [confirm, confirmDialog] = useConfirm();
   const entries = Object.entries(entitlements)
     .sort(([a], [b]) => entitlementLabel(a, leaveTypes).localeCompare(entitlementLabel(b, leaveTypes)));
 
@@ -44,6 +46,7 @@ export default function AnnualEntitlements({ entitlements, setEntitlements, leav
 
   return (
     <div className="bg-white p-6 rounded-2xl space-y-6 shadow-sm border border-slate-100">
+      {confirmDialog}
       <h2 className="text-sm font-bold text-primary uppercase tracking-wider flex items-center gap-2">
         <CalendarCheck className="w-5 h-5" />
         Entitlements
@@ -85,7 +88,9 @@ export default function AnnualEntitlements({ entitlements, setEntitlements, leav
               type="button"
               aria-label={`Remove ${entitlementLabel(key, leaveTypes)}`}
               title="Remove from contract"
-              onClick={() => remove(key)}
+              onClick={async () => {
+                if (await confirm({ title: 'Remove entitlement?', message: <>Remove <span className="font-semibold">{entitlementLabel(key, leaveTypes)}</span> from this contract?</>, confirmLabel: 'Remove', tone: 'danger' })) remove(key);
+              }}
               className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-50"
             >
               <Trash2 size={16} />

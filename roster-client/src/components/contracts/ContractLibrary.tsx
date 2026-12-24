@@ -7,7 +7,6 @@ import {
   Edit2, 
   Eye, 
   Archive, 
-  AlertTriangle,
   ChevronLeft, 
   ChevronRight,
   Info,
@@ -20,6 +19,7 @@ import { motion } from 'motion/react';
 import { Contract, ViewState } from './types';
 import { AppStoreContext } from '../../context/AppStoreContext';
 import { deleteContractById, getContracts } from '../../lib/api';
+import { useConfirm } from '../ui/ConfirmDialog';
 
 interface ContractLibraryProps {
   onNavigate: (view: ViewState) => void;
@@ -35,8 +35,8 @@ export function ContractLibrary({ onNavigate, onEditContract, onViewContract }: 
 
   const [showCreateDropdown, setShowCreateDropdown] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [deleteConfirm, setDeleteConfirm] = useState<Contract | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
 
   const fmt = (iso: string) =>
     new Date(iso).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
@@ -77,13 +77,13 @@ export function ContractLibrary({ onNavigate, onEditContract, onViewContract }: 
   const dynamicCount = contracts.filter(c => c.type === 'DYNAMIC').length;
   const staticCount = contracts.filter(c => c.type === 'STATIC').length;
 
-  const confirmDelete = async () => {
-    if (!deleteConfirm || isDeleting) return;
+  const handleDelete = async (contract: Contract) => {
+    if (isDeleting) return;
+    if (!await confirm({ title: 'Delete contract?', message: <>Are you sure you want to delete <span className="font-semibold">{contract.name}</span>? This cannot be undone.</>, confirmLabel: 'Delete', tone: 'danger' })) return;
     setIsDeleting(true);
     try {
-      await deleteContractById(deleteConfirm.id);
-      removeContractFromStore(deleteConfirm.id);
-      setDeleteConfirm(null);
+      await deleteContractById(contract.id);
+      removeContractFromStore(contract.id);
     } catch (e: any) {
       pushToast({ message: `Delete failed: ${e?.message ?? 'Unknown error'}`, variant: 'error' });
     } finally {
@@ -266,7 +266,6 @@ export function ContractLibrary({ onNavigate, onEditContract, onViewContract }: 
                       <button
                         type="button"
                         onClick={() => {
-                          setDeleteConfirm(null);
                           onEditContract(contract);
                         }}
                         className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 transition-colors"
@@ -276,7 +275,6 @@ export function ContractLibrary({ onNavigate, onEditContract, onViewContract }: 
                       <button
                         type="button"
                         onClick={() => {
-                          setDeleteConfirm(null);
                           onViewContract(contract);
                         }}
                         className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 transition-colors"
@@ -285,10 +283,11 @@ export function ContractLibrary({ onNavigate, onEditContract, onViewContract }: 
                       </button>
                       <button 
                         type="button"
-                        onClick={() => {
-                          setDeleteConfirm(contract);
-                        }}
-                        className="p-2 hover:bg-error-container rounded-lg text-error transition-colors"
+                        aria-label={`Delete ${contract.name}`}
+                        title="Delete contract"
+                        disabled={isDeleting}
+                        onClick={() => void handleDelete(contract)}
+                        className="p-2 hover:bg-error-container rounded-lg text-error transition-colors disabled:opacity-50"
                       >
                         <Archive size={16} />
                       </button>
@@ -320,51 +319,7 @@ export function ContractLibrary({ onNavigate, onEditContract, onViewContract }: 
         </div>
       </section>
 
-      {deleteConfirm && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/50 z-[200]"
-            onClick={() => {
-              if (!isDeleting) setDeleteConfirm(null);
-            }}
-          />
-          <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[210] w-[92vw] max-w-sm">
-            <div className="bg-white rounded-lg shadow-2xl border border-slate-200">
-              <div className="p-6">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="w-12 h-12 rounded-full bg-error/10 flex items-center justify-center shrink-0">
-                    <AlertTriangle className="text-error" size={24} />
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="font-bold text-on-surface text-lg mb-1">Delete Contract?</h3>
-                    <p className="text-sm text-on-surface-variant">
-                      Are you sure you want to delete <span className="font-semibold">{deleteConfirm.name}</span>?
-                    </p>
-                  </div>
-                </div>
-                <div className="flex gap-3 justify-end">
-                  <button
-                    type="button"
-                    disabled={isDeleting}
-                    onClick={() => setDeleteConfirm(null)}
-                    className="px-6 py-2 rounded-lg bg-surface-container-high text-on-surface font-semibold hover:bg-surface-container-highest transition-colors disabled:opacity-60"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isDeleting}
-                    onClick={confirmDelete}
-                    className="px-6 py-2 rounded-lg bg-error text-on-error font-semibold hover:bg-error/90 transition-colors disabled:opacity-60"
-                  >
-                    {isDeleting ? 'Deleting…' : 'Delete'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </>
-      )}
+      {confirmDialog}
     </motion.div>
   );
 }

@@ -17,7 +17,9 @@ import { ViewState, Shift, Member, type HrPoolCreateDraft } from '../hr-pool/typ
 import { motion } from 'motion/react';
 import { createPool, getCatalogDepartments, getCatalogStaffTags, getStaff, type ServerDepartment, type ServerPoolDemandMatrixItem, type ServerStaffTag } from '../../lib/api';
 import CatalogSelect from '../ui/CatalogSelect';
+import { useConfirm } from '../ui/ConfirmDialog';
 import { useAppStore } from '../../context/AppStoreContext';
+import { activeCatalogOptions } from '../../lib/staffAssignments';
 
 interface NewResourcePoolProps {
   onNavigate: (view: ViewState) => void;
@@ -45,8 +47,10 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
   setMembers = (p0: (prev: any) => any) => {}
 }) => {
   const { pushToast, store, activeOrgId: DEFAULT_ORG_ID } = useAppStore();
+  const [confirm, confirmDialog] = useConfirm();
 
-  const { poolName, primarySkill, departmentId, location, costCenter } = draftForm;
+  const { poolName, primarySkill, departmentId, wardId, location, costCenter } = draftForm;
+  const wardOptions = useMemo(() => activeCatalogOptions(store.settings?.catalogs?.wards ?? []), [store.settings?.catalogs?.wards]);
   const patchDraft = (patch: Partial<HrPoolCreateDraft>) => {
     onDraftFormChange((prev) => ({ ...prev, ...patch }));
   };
@@ -185,6 +189,7 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
         organization_id: DEFAULT_ORG_ID,
         pool_name: poolName.trim(),
         department_id: departmentId ? Number(departmentId) : undefined,
+        ward_id: wardId ? Number(wardId) : undefined,
         location: location || 'Main Hospital',
         primary_role: primarySkill === 'Select Role' ? undefined : primarySkill,
         static_pct: 50,
@@ -226,7 +231,7 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
   };
 
   const deleteShift = (id: string) => {
-    setShifts(shifts.filter(s => s.id !== id));
+    setShifts(prev => prev.filter(s => s.id !== id));
   };
 
   const updateShiftTime = (id: string, field: 'start' | 'end', value: string) => {
@@ -289,6 +294,7 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto space-y-12 pb-20">
+      {confirmDialog}
       <header className="flex flex-col md:flex-row justify-between items-end gap-6">
         <div className="space-y-2">
           <nav className="flex items-center gap-2 text-sm text-slate-500 mb-4">
@@ -370,6 +376,18 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
                 )}
               </div>
               <div className="space-y-1.5">
+                <label htmlFor="new-pool-ward" className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Ward (optional)</label>
+                <select
+                  id="new-pool-ward"
+                  value={wardId}
+                  onChange={(e) => patchDraft({ wardId: e.target.value })}
+                  className="w-full bg-slate-50 border-b-2 border-slate-100 focus:border-primary text-slate-900 font-medium px-4 py-3 rounded-t-xl outline-none"
+                >
+                  <option value="">No ward</option>
+                  {wardOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Location</label>
                 <input
                   className="w-full bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 text-slate-900 font-medium px-4 py-3 rounded-t-xl transition-all outline-none"
@@ -444,7 +462,11 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
                       <Edit2 className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => deleteShift(shift.id)}
+                      type="button"
+                      aria-label={`Delete ${shift.name} shift`}
+                      onClick={async () => {
+                        if (await confirm({ title: 'Delete shift?', message: <>Delete <span className="font-semibold">{shift.name}</span> from this pool?</>, confirmLabel: 'Delete', tone: 'danger' })) deleteShift(shift.id);
+                      }}
                       className="p-2 hover:bg-white hover:text-red-500 rounded-lg transition-all"
                     >
                       <Trash2 className="w-4 h-4" />

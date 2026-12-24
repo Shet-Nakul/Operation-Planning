@@ -23,6 +23,7 @@ import {
   getPoolDemand,
   getStaff,
   updateStaffById,
+  updatePoolWard,
   type ServerPoolDemandResponse,
   type ServerPoolDetailResponse,
   type ServerStaff
@@ -30,6 +31,7 @@ import {
 import { getPoolRostering, getRosteringProcessState, type ServerPoolRosteringByDate } from '../../services/api-rosterings';
 import { useAppStore } from '../../context/AppStoreContext';
 import { PoolMembersTable } from './PoolMembersTable';
+import { activeCatalogOptions } from '../../lib/staffAssignments';
 
 type PoolDetailProps = {
   poolId: string;
@@ -77,6 +79,8 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<ServerPoolDetailResponse | null>(null);
+  const [selectedWardId, setSelectedWardId] = useState('');
+  const [savingWard, setSavingWard] = useState(false);
   const [demand, setDemand] = useState<ServerPoolDemandResponse | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -114,7 +118,10 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
       try {
         const [d, dm] = await Promise.allSettled([getPoolById(poolId), getPoolDemand(poolId)]);
         if (cancelled) return;
-        if (d.status === 'fulfilled') setDetail(d.value);
+        if (d.status === 'fulfilled') {
+          setDetail(d.value);
+          setSelectedWardId(d.value.ward_id == null ? '' : String(d.value.ward_id));
+        }
         else throw d.reason;
         if (dm.status === 'fulfilled') setDemand(dm.value);
         else setDemand(null);
@@ -228,6 +235,28 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
     const id = (detail as any)?.department_id;
     return typeof id === 'number' ? (departmentNameById.get(Number(id)) ?? '—') : '—';
   }, [departmentNameById, detail]);
+
+  const wardOptions = useMemo(() => {
+    const options = activeCatalogOptions(store.settings?.catalogs?.wards ?? [], detail?.ward_id ?? undefined);
+    if (detail?.ward_id != null && !options.some((option) => option.value === String(detail.ward_id))) {
+      options.push({ value: String(detail.ward_id), label: detail.ward || `Ward ${detail.ward_id}` });
+    }
+    return options;
+  }, [store.settings?.catalogs?.wards, detail?.ward_id, detail?.ward]);
+
+  const saveWard = async () => {
+    setSavingWard(true);
+    try {
+      const updated = await updatePoolWard(poolId, selectedWardId ? Number(selectedWardId) : null);
+      setDetail((current) => current && current.pool_id === poolId ? { ...current, ...updated } : current);
+      setSelectedWardId(updated.ward_id == null ? '' : String(updated.ward_id));
+      pushToast('Pool ward updated successfully.');
+    } catch (e: unknown) {
+      pushToast({ message: `Update ward failed: ${e instanceof Error ? e.message : 'Unknown error'}`, variant: 'error' });
+    } finally {
+      setSavingWard(false);
+    }
+  };
 
   const shiftIcon = (shift: string) => {
     const s = String(shift || '').toLowerCase();
@@ -692,6 +721,32 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
         {!loading && error && (
           <section className="bg-red-50/30 rounded-2xl p-8 border border-red-200/50 text-red-700 font-medium">
             {error}
+          </section>
+        )}
+
+        {!loading && detail && (
+          <section className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+            <label htmlFor="pool-detail-ward" className="block text-sm font-bold text-slate-900 mb-2">Pool ward</label>
+            <div className="flex flex-wrap gap-3">
+              <select
+                id="pool-detail-ward"
+                value={selectedWardId}
+                onChange={(e) => setSelectedWardId(e.target.value)}
+                disabled={savingWard}
+                className="min-w-48 flex-1 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">No ward</option>
+                {wardOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              <button
+                type="button"
+                onClick={saveWard}
+                disabled={savingWard || selectedWardId === (detail.ward_id == null ? '' : String(detail.ward_id))}
+                className="px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {savingWard ? 'Saving…' : 'Save ward'}
+              </button>
+            </div>
           </section>
         )}
 

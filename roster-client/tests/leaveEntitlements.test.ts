@@ -6,6 +6,7 @@ import {
   isNonNegativeInteger,
   readAnnualEntitlements,
   inclusiveCalendarDays,
+  lastLeaveDate,
   formatEntitlementKeyLabel,
   deriveLeaveEntitlementKey,
   withEntitlementPeriod,
@@ -67,6 +68,15 @@ test('calculates inclusive calendar-day estimates', () => {
   assert.equal(inclusiveCalendarDays('2026-12-14', '2026-12-18'), 5);
   assert.equal(inclusiveCalendarDays('', '2026-12-18'), 0);
   assert.equal(inclusiveCalendarDays('2026-12-18', '2026-12-14'), 0);
+});
+
+test('limits leave end dates to the available inclusive calendar days', () => {
+  assert.equal(lastLeaveDate('2026-12-31', 1), '2026-12-31');
+  assert.equal(lastLeaveDate('2026-12-31', 2), '2027-01-01');
+  assert.equal(lastLeaveDate('2028-02-28', 2), '2028-02-29');
+  assert.equal(lastLeaveDate('2026-12-31', 0), undefined);
+  assert.equal(lastLeaveDate('2026-12-31', null), undefined);
+  assert.equal(lastLeaveDate('', 1), undefined);
 });
 
 test('formats entitlement keys for readable fallback labels', () => {

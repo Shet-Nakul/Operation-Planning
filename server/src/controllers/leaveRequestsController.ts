@@ -2,12 +2,14 @@ import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
 import { leaveEntitlementKeySchema } from '../utils/annualEntitlements';
-import { entitlementsForContract, planEntitlementDeduction } from '../services/staffEntitlements';
+import { entitlementsForContract, planEntitlementDeduction, planPreferredShiftCharge, isPreferredShiftKey } from '../services/staffEntitlements';
 import { pruneDepletedKeys } from '../services/entitlementPeriods';
 import { getOrgFilter, getResolvedOrgId } from '../utils/getOrgFilter';
 import { getRequestIdentity, resolveRequestSupervisors, resolveStaffRequestReviewers, requestReviewerIds, isValidRequestDate, resolveStaffUserIds, isSwapRequest, resolveSwapReviewers, swapVisibilityUserIds } from '../services/staffRequestWorkflow';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
-import { markSchedulingDirty, queueSwapRostering } from '../services/schedulingAutoTrigger';
+import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
+import { getProcessState } from '../services/schedulingProcessManager';
+import { swapInRosterViews, datesBetween, datesByMonth } from '../services/rosterSwap';
 
 const staffRequestSchema = z.object({
   staff_id: z.string(),
@@ -15,6 +17,10 @@ const staffRequestSchema = z.object({
   // LeaveType.entitlement_key (e.g. yearlyEntitledAnnualLeaves). Stable across leave type renames.
   leave_type_key: leaveEntitlementKeySchema.optional(),
   shift: z.string().optional(),
+  // Preferred-shift (SHIFT, non-swap) only: which <yearly|monthly>Entitled[Name]PreferredShifts key to use. Auto-picked when omitted.
+  entitlement_key: z.string().refine(isPreferredShiftKey, {
+    message: 'entitlement_key must match <yearly|monthly>Entitled[Name]PreferredShifts (e.g. yearlyEntitledPreferredShifts)',
+  }).optional(),
   pool_id: z.string().nullable().optional(),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'start_date must be in YYYY-MM-DD format'),
   end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'end_date must be in YYYY-MM-DD format'),
@@ -27,6 +33,22 @@ const staffRequestSchema = z.object({
   }).optional(),
 });
 
+/**
+ * Earliest start_date for a preferred shift: the day after tomorrow, so no one asks to change today's or
+ * tomorrow's roster. "Today" is the calendar date in APP_TIMEZONE (IANA name, e.g. Asia/Kolkata), default UTC.
+ */
+export function earliestPreferredShiftDate(now: Date = new Date(), timeZone: string = process.env.APP_TIMEZONE || 'UTC'): string {
+  let today: string;
+  try {
+    today = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  } catch {
+    today = now.toISOString().slice(0, 10); // unknown time zone name: fall back to UTC
+  }
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 2);
+  return d.toISOString().slice(0, 10);
+}
+
 async function validateRequestPayload(data: z.infer<typeof staffRequestSchema>, organization_id: number) {
   if (data.request_category === 'LEAVE') {
     if (!data.leave_type_key) {
@@ -38,15 +60,23 @@ async function validateRequestPayload(data: z.infer<typeof staffRequestSchema>, 
     if (data.pool_id !== undefined && data.pool_id !== null) {
       throw new Error('pool_id must be null for LEAVE requests');
     }
+    if (data.entitlement_key) throw new Error('entitlement_key is only valid for preferred-shift (SHIFT) requests; LEAVE uses leave_type_key');
   }
   if (data.request_category === 'SHIFT') {
     if (data.leave_type_key) throw new Error('leave_type_key is only valid for LEAVE requests');
+    if (data.entitlement_key && data.swap) throw new Error('entitlement_key is not used for shift swaps (swaps use no entitlement)');
     if (!data.shift) throw new Error('shift is required for SHIFT requests');
-    // validate shift against Shift catalog aliases for this organization
-    const shifts = await prisma.shift.findMany({ where: { organization_id } });
+    // shift must be an ACTIVE Shift catalog alias of this organization (no built-in values; leave uses "V")
+    const shifts = await prisma.shift.findMany({ where: { organization_id, status: 'ACTIVE' } });
     const aliases = new Set(shifts.map(s => s.alias));
-    if (data.shift !== 'O' && !aliases.has(data.shift)) {
+    if (!aliases.has(data.shift)) {
       throw new Error('shift must be one of the organization\'s shift aliases');
+    }
+  }
+  if (data.request_category === 'SHIFT' && !data.swap) {
+    const earliest = earliestPreferredShiftDate();
+    if (data.start_date < earliest) {
+      throw new Error(`Preferred shifts cannot be requested for past days, today or tomorrow: start_date must be ${earliest} or later`);
     }
   }
   if (data.start_date > data.end_date) {
@@ -133,9 +163,9 @@ export async function createStaffRequest(req: Request, res: Response) {
       const colleague = await prisma.staff.findUnique({ where: { staff_id: validatedData.swap.target_staff_id } });
       if (!colleague || colleague.organization_id !== organization_id) return res.status(400).json({ error: 'swap.target_staff_id must reference a staff member in this organization' });
       if (colleague.id === staff.id) return res.status(400).json({ error: 'Cannot request a shift swap with yourself' });
-      const shifts = await prisma.shift.findMany({ where: { organization_id } });
+      const shifts = await prisma.shift.findMany({ where: { organization_id, status: 'ACTIVE' } });
       const aliases = new Set(shifts.map(s => s.alias));
-      if (validatedData.swap.preferred_shift !== 'O' && !aliases.has(validatedData.swap.preferred_shift)) {
+      if (!aliases.has(validatedData.swap.preferred_shift)) {
         return res.status(400).json({ error: "swap.preferred_shift must be one of the organization's shift aliases" });
       }
       const targetUserIds = await resolveStaffUserIds(colleague);
@@ -175,22 +205,67 @@ export async function createStaffRequest(req: Request, res: Response) {
       return res.status(201).json({ success: true, data: formatStaffRequest({ ...swapRequest, can_review: false }), message: 'Shift swap request sent to your supervisor' });
     }
 
+    const isPreferredShift = validatedData.request_category === 'SHIFT';
     const reviewerIds = await resolveStaffRequestReviewers(staff);
-    if (!reviewerIds.length) return res.status(400).json({ error: 'No active supervisor account is linked, or the staff member is their own supervisor. Assign another active supervisor account.' });
+    // Preferred shifts are approved automatically, so they don't need a supervisor; leave does.
+    if (!isPreferredShift && !reviewerIds.length) return res.status(400).json({ error: 'No active supervisor account is linked, or the staff member is their own supervisor. Assign another active supervisor account.' });
+
+    const requestData = {
+      organization_id,
+      staff_id: staff.id,
+      request_type: validatedData.request_category,
+      leave_type_id: leaveType?.id || undefined,
+      shift_preference: validatedData.request_category === 'LEAVE' ? 'V' : validatedData.shift,
+      start_date: validatedData.start_date,
+      end_date: validatedData.end_date,
+      status: 'PENDING',
+      reason: validatedData.reason,
+    };
+    const baseMetadata = { pool_id: validatedData.pool_id ?? null, requested_by: actor.id, supervisor_user_ids: reviewerIds };
+
+    if (isPreferredShift) {
+      // Preferred shift: once every check passes it is APPROVED straight away and its days come off
+      // availableEntitlements. The staff row is locked so two requests can't both spend the same balance.
+      const outcome = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "staff" WHERE id = ${staff.id} FOR UPDATE`;
+        const staffRow = await tx.staff.findUniqueOrThrow({
+          where: { id: staff.id },
+          select: { availableEntitlements: true, organization_id: true, contract_id: true },
+        });
+        const charge = planPreferredShiftCharge(staffRow.availableEntitlements, validatedData.start_date, validatedData.end_date, validatedData.entitlement_key);
+        if (!charge.ok) return charge;
+        const approvedAt = new Date();
+        const created = await tx.leaveShiftRequest.create({
+          data: {
+            ...requestData,
+            status: 'APPROVED',
+            updated_by_at: approvedAt,
+            metadata: {
+              ...baseMetadata,
+              auto_approved: true,
+              reviewed_at: approvedAt.toISOString(),
+              entitlement_deduction: { applied: true, charged_on: 'APPLY', key: charge.key, days: charge.days, before: charge.before, after: charge.after },
+            },
+          },
+          include: { leave_type: true, staff: true },
+        });
+        const contractKeys = Object.keys(await entitlementsForContract(staffRow.organization_id, staffRow.contract_id));
+        await tx.staff.update({ where: { id: staff.id }, data: { availableEntitlements: pruneDepletedKeys(charge.entitlements, contractKeys) } });
+        return { ok: true as const, created, key: charge.key, days: charge.days };
+      });
+      if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
+      // Approved now, so the next roster / plan run should pick it up.
+      markPlanningDirty(organization_id);
+      markSchedulingDirty(organization_id);
+      return res.status(201).json({
+        success: true,
+        data: formatStaffRequest(outcome.created),
+        message: `Preferred shift approved automatically; ${outcome.days} day(s) taken from ${outcome.key}`,
+      });
+    }
 
     const leaveShiftRequest = await prisma.leaveShiftRequest.create({
-      data: {
-        organization_id,
-        staff_id: staff.id,
-        request_type: validatedData.request_category,
-        leave_type_id: leaveType?.id || undefined,
-        shift_preference: validatedData.request_category === 'LEAVE' ? 'V' : validatedData.shift,
-        start_date: validatedData.start_date,
-        end_date: validatedData.end_date,
-        status: 'PENDING',
-        reason: validatedData.reason,
-        metadata: { pool_id: validatedData.pool_id ?? null, requested_by: actor.id, supervisor_user_ids: reviewerIds },
-      },
+      data: { ...requestData, metadata: baseMetadata },
       include: { leave_type: true, staff: true },
     });
 
@@ -303,8 +378,11 @@ export async function updateStaffRequest(req: Request, res: Response) {
         data = { status: 'APPROVED', updated_by_at: now, metadata: { ...meta, admin_user_ids: actionReviewers, updated_by: actor.id, reviewed_at: nowIso, admin_decision: { by: actor.id, status: 'APPROVED', at: nowIso } } };
         finalize = true;
       }
-      let poolIds: string[] = [];
       if (finalize) {
+        // A rostering run that started before this approval would write its result over the swapped roster.
+        if (getProcessState().running) {
+          return res.status(409).json({ error: 'A rostering run is in progress; approve the swap again once it has finished.' });
+        }
         const target = typeof meta.target_staff_code === 'string' ? { staff_id: meta.target_staff_code }
           : typeof meta.target_staff_id === 'number' ? { id: meta.target_staff_id }
           : typeof meta.target_staff_id === 'string' ? { staff_id: meta.target_staff_id } : null;
@@ -313,24 +391,57 @@ export async function updateStaffRequest(req: Request, res: Response) {
           where: { organization_id: existingRequest.organization_id, OR: [{ id: existingRequest.staff_id }, target] },
         });
         if (participants.length !== 2) return res.status(400).json({ error: 'Both swap participants must still belong to this organization.' });
-        poolIds = [...new Set(participants.flatMap(member => {
-          const assignments = member.pool_assignments;
-          if (!Array.isArray(assignments)) return [];
-          return assignments.flatMap(assignment => assignment && typeof assignment === 'object' && !Array.isArray(assignment) && typeof assignment.pool_id === 'string' ? [assignment.pool_id] : []);
-        }))];
-        if (!poolIds.length) return res.status(400).json({ error: 'Assign the swap participants to a resource pool before final approval so rostering can be retriggered.' });
-      }
-      const result = await prisma.leaveShiftRequest.updateMany({ where: { id: existingRequest.id, organization_id: existingRequest.organization_id, status: 'PENDING', metadata: { equals: existingRequest.metadata! } }, data });
-      if (!result.count) return res.status(409).json({ error: 'This request has already been reviewed' });
-      const decidedSwap = await prisma.leaveShiftRequest.findUniqueOrThrow({ where: { id: existingRequest.id }, include: { staff: true, leave_type: true } });
-      if (finalize) {
-        markPlanningDirty(existingRequest.organization_id);
-        queueSwapRostering({
-          organizationId: existingRequest.organization_id, requestId: existingRequest.id, poolIds,
-          startDate: existingRequest.start_date, endDate: existingRequest.end_date,
+        const requester = participants.find(member => member.id === existingRequest.staff_id)!;
+        const colleague = participants.find(member => member.id !== existingRequest.staff_id)!;
+        const requesterShift = typeof meta.own_shift === 'string' ? meta.own_shift : existingRequest.shift_preference;
+        const colleagueShift = meta.preferred_shift;
+        if (typeof requesterShift !== 'string' || typeof colleagueShift !== 'string') {
+          return res.status(400).json({ error: 'The swap is missing its shifts; resubmit this swap before approval.' });
+        }
+
+        // Swap the two staff members directly in the stored roster (no solver run), in the same
+        // transaction as the approval. Months that have no roster yet are skipped; the approved swap is
+        // still sent to the solver as a fixed request when those months are rostered.
+        const outcome = await prisma.$transaction(async (tx) => {
+          const applied: string[] = [];
+          const notRostered: string[] = [];
+          const writes: Array<{ id: number; views: object }> = [];
+          for (const { year, month, dates } of datesByMonth(datesBetween(existingRequest.start_date, existingRequest.end_date))) {
+            await tx.$queryRaw`SELECT id FROM "rosterings" WHERE organization_id = ${existingRequest.organization_id} AND year = ${year} AND month = ${month} FOR UPDATE`;
+            const roster = await tx.rostering.findUnique({
+              where: { organization_id_year_month: { organization_id: existingRequest.organization_id, year, month } },
+            });
+            if (!roster) { notRostered.push(...dates); continue; }
+            const swapped = swapInRosterViews(roster, { requester: requester.staff_id, colleague: colleague.staff_id, requesterShift, colleagueShift, dates });
+            if (!swapped.ok) return { kind: 'mismatch' as const, mismatches: swapped.mismatches };
+            writes.push({ id: roster.id, views: swapped.views });
+            applied.push(...dates);
+          }
+          const rosterSwap = { applied_dates: applied, not_rostered_dates: notRostered, at: nowIso };
+          const result = await tx.leaveShiftRequest.updateMany({
+            where: { id: existingRequest.id, organization_id: existingRequest.organization_id, status: 'PENDING', metadata: { equals: existingRequest.metadata! } },
+            data: { ...data, metadata: { ...data.metadata, roster_swap: rosterSwap } },
+          });
+          if (!result.count) return { kind: 'already-reviewed' as const };
+          for (const write of writes) await tx.rostering.update({ where: { id: write.id }, data: write.views });
+          return { kind: 'approved' as const };
         });
+        if (outcome.kind === 'already-reviewed') return res.status(409).json({ error: 'This request has already been reviewed' });
+        if (outcome.kind === 'mismatch') {
+          const describe = (entry: { pool: string | null; shift: string } | null) => entry ? `${entry.shift}${entry.pool ? ` (${entry.pool})` : ''}` : 'not rostered';
+          return res.status(409).json({
+            error: `The roster no longer matches this swap (${requester.staff_id} on ${requesterShift}, ${colleague.staff_id} on ${colleagueShift}): ` +
+              outcome.mismatches.map(m => `${m.date}: ${requester.staff_id} ${describe(m.requester)}, ${colleague.staff_id} ${describe(m.colleague)}`).join('; '),
+            mismatches: outcome.mismatches,
+          });
+        }
+        markPlanningDirty(existingRequest.organization_id); // surgery planning reads the pool roster
+      } else {
+        const result = await prisma.leaveShiftRequest.updateMany({ where: { id: existingRequest.id, organization_id: existingRequest.organization_id, status: 'PENDING', metadata: { equals: existingRequest.metadata! } }, data });
+        if (!result.count) return res.status(409).json({ error: 'This request has already been reviewed' });
       }
-      const message = decision.status === 'REJECTED' ? 'Swap request declined' : stage === 'SUPERVISOR' ? 'Forwarded to hospital admin for final approval' : 'Swap approved; affected pool rostering queued';
+      const decidedSwap = await prisma.leaveShiftRequest.findUniqueOrThrow({ where: { id: existingRequest.id }, include: { staff: true, leave_type: true } });
+      const message = decision.status === 'REJECTED' ? 'Swap request declined' : stage === 'SUPERVISOR' ? 'Forwarded to hospital admin for final approval' : 'Swap approved; shifts swapped in the roster';
       return res.json({ success: true, data: formatStaffRequest(decidedSwap), message });
     }
 

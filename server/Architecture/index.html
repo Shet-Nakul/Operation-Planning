@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<link rel="icon" type="image/png" href="../public/favicon.png"/>
 <title>System Overview — Hospital Scheduling System</title>
 <style>
 :root{
@@ -133,6 +134,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
 .gaps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px}
 .gap{background:rgba(248,113,113,.06);border:1px solid var(--bdr);border-left:2px solid var(--surg);border-radius:0 6px 6px 0;padding:9px 12px;font-size:11.5px;color:var(--dim);line-height:1.55}
 .gap strong{color:var(--text)}
+.brand-logo{display:block;width:28px;height:28px;border-radius:6px;background:#fff;padding:2px;margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -140,6 +142,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
 
 <nav class="sidebar">
   <div class="sb-logo">
+    <img class="brand-logo" src="../public/logo.png" alt="Karmarkar logo" width="28" height="28"/>
     <div class="sb-logo-t">System Overview</div>
     <div class="sb-logo-s">Hospital Scheduling System</div>
   </div>
@@ -354,10 +357,11 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     </div>
     <div class="fcard" style="--c:var(--phys)">
       <h3>Staff requests &amp; swaps <small>/api/staff-requests</small></h3>
-      <p>Leave requests, preferred-shift requests and shift swaps with a colleague, routed to the staff member's supervisor.</p>
+      <p>Leave requests, preferred-shift requests and shift swaps with a colleague.</p>
       <ul>
-        <li>Leave/shift: supervisor approves or rejects in one step.</li>
-        <li>Swap: supervisor → hospital admin; final approval re-runs rostering for the affected pools.</li>
+        <li>Leave: the supervisor approves or rejects in one step.</li>
+        <li>Preferred shift: approved automatically when the date, catalog shift and PreferredShifts balance checks pass.</li>
+        <li>Swap: supervisor → hospital admin; final approval swaps the two staff directly in the stored roster (no solver run).</li>
         <li><code>GET /team</code> lists the supervisor's team. Ids are UUIDs.</li>
       </ul>
       <div class="tags"><span class="tag new">UUID ids</span><span class="tag">staffRequestWorkflow</span></div>
@@ -497,7 +501,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <div class="job" style="--c:var(--dept)">
       <div class="when">every 10 s</div>
       <h4>Rostering auto-trigger</h4>
-      <p>If an org has unsaved changes (staff, contract, pool, approved request) or a finally-approved swap, and no run is going, it starts one. Changes are only cleared after a successful run.</p>
+      <p>If an org has unsaved changes (staff, contract, pool, approved request) and no run is going, it starts one. Changes are only cleared after a successful run. Approved swaps don't start a run.</p>
       <span class="src">services/schedulingAutoTrigger.ts</span>
     </div>
     <div class="job off" style="--c:var(--surg)">
@@ -527,7 +531,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <tr><td>Contract create / update / delete (<code>/api/contracts</code>)</td><td class="yes">✓</td><td class="no">—</td><td><code>/api/catalogs/contract</code> doesn't mark</td></tr>
       <tr><td>HR pool create / update / demand</td><td class="yes">✓</td><td class="yes">✓</td><td></td></tr>
       <tr><td>Staff request approved (leave / shift)</td><td class="yes">✓</td><td class="yes">✓</td><td>Rejections don't mark</td></tr>
-      <tr><td>Swap finally approved by admin</td><td class="yes">✓ queued</td><td class="yes">✓</td><td>Rostering re-runs only the swap's pools and dates</td></tr>
+      <tr><td>Swap finally approved by admin</td><td class="no">—</td><td class="yes">✓</td><td>No rostering run: the two staff are swapped directly in the stored roster</td></tr>
       <tr><td>Surgery create / update / delete</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
       <tr><td>Renewable resource changes</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
       <tr><td>Global settings upsert</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
@@ -585,9 +589,10 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
 const WF = {
   'wf-leave': {
     steps: [
-      ['Staff member', 'POST /api/staff-requests', 'LEAVE with leave_type_key, or SHIFT with a preferred shift. Status PENDING; routed to the supervisor from the staff profile.', 'var(--staff)'],
-      ['Supervisor', 'PUT /api/staff-requests/{id}', 'Body {status}. APPROVED or REJECTED; either is final.', 'var(--access)'],
-      ['Server', 'Deduct balance', 'Inclusive day count, under a row lock. LEAVE → its key, SHIFT → yearlyEntitledPreferredShifts. Not enough → 409, nothing changes.', 'var(--phys)'],
+      ['Staff member', 'POST /api/staff-requests', 'LEAVE with leave_type_key → PENDING, routed to the supervisor. SHIFT with a catalog shift alias → checked and approved at once (next step).', 'var(--staff)'],
+      ['Server', 'Preferred shift: auto-approve', 'start_date ≥ day after tomorrow; shift is an ACTIVE catalog alias; a yearly/monthly …PreferredShifts key with enough left. All pass → APPROVED and days deducted under a row lock. Else 400/409, nothing saved.', 'var(--phys)'],
+      ['Supervisor', 'PUT /api/staff-requests/{id}', 'Leave only. Body {status}. APPROVED or REJECTED; either is final.', 'var(--access)'],
+      ['Server', 'Deduct leave balance', 'Inclusive day count from the leave type\'s key, under a row lock. Not enough → 409, nothing changes.', 'var(--phys)'],
       ['Server', 'Mark dirty', 'Rostering and planning are re-run for the org on the next trigger tick.', 'var(--out)'],
     ],
     note: '<strong>Recorded:</strong> the outcome is in <code>metadata.entitlement_deduction</code>. A leave type whose key isn\'t in the staff balance is approved without a deduction. Details: <a href="entitlements-and-leave.html">Entitlements &amp; Leave</a>.'
@@ -596,8 +601,8 @@ const WF = {
     steps: [
       ['Staff member', 'POST /api/staff-requests', 'SHIFT with swap {colleague, preferred_shift}. Needs a colleague with a login, a supervisor and an admin.', 'var(--staff)'],
       ['Supervisor', 'PUT … stage SUPERVISOR', 'Approve forwards to the hospital admin (still PENDING); reject ends it.', 'var(--access)'],
-      ['Hospital admin', 'PUT … stage ADMIN', 'Final approve or reject. Participants must be in a pool.', 'var(--con)'],
-      ['Server', 'Queue swap rostering', 'Re-solves only the participants\' pools for the swap dates; the queue entry is kept until a run succeeds.', 'var(--out)'],
+      ['Hospital admin', 'PUT … stage ADMIN', 'Final approve or reject. Refused (409) while a rostering run is in progress.', 'var(--con)'],
+      ['Server', 'Swap in the roster', 'On each rostered swap date the two staff exchange pool + shift in all three roster views, in the approval\'s transaction. Roster doesn\'t match the swap → 409, stays PENDING. No roster for that month yet → applied by the solver later.', 'var(--out)'],
     ],
     note: '<strong>Visibility:</strong> the requester, the colleague, the supervisors and the admins listed in the request metadata can see it. Swaps never deduct entitlements.'
   },

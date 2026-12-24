@@ -30,6 +30,7 @@ COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/prisma ./prisma
+COPY public ./public
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 
 # Strip any CR so the script runs even if checked out with CRLF on Windows.

@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<link rel="icon" type="image/png" href="../public/favicon.png"/>
 <title>Entitlements &amp; Leave — Hospital Scheduling System</title>
 <style>
 :root{
@@ -101,6 +102,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
 /* ── VISUAL TREE ── */
 #tree-wrap{background:var(--surf);border:1px solid var(--bdr);border-radius:10px;overflow:auto;margin-bottom:52px;padding:20px 0 10px;position:relative}
 #tree-wrap svg{display:block;margin:0 auto}
+.brand-logo{display:block;width:28px;height:28px;border-radius:6px;background:#fff;padding:2px;margin-bottom:8px}
 </style>
 
 <style>
@@ -116,6 +118,22 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
 .t-note{background:rgba(251,191,36,.12);color:var(--dept)}
 .grp-row td{background:var(--s2);font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .where{font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+/* request check lanes */
+.lanes{display:flex;flex-direction:column;gap:14px;margin:14px 0 22px}
+.lane{border:1px solid var(--bdr);border-left:3px solid var(--c);border-radius:8px;background:var(--surf);padding:12px 14px}
+.lane-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:10px}
+.lane-h b{color:var(--c);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.lane-h span{font-size:11px;color:var(--dim)}
+.steps{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px}
+.step{flex:1 1 150px;min-width:0;background:var(--s2);border:1px solid var(--bdr2);border-radius:6px;padding:7px 9px;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.step .q{color:var(--text);font-weight:700;display:block;margin-bottom:3px}
+.step .f{display:block;color:var(--surg);font-family:var(--mono);font-size:10px}
+.step.end{border-color:var(--out);background:rgba(74,222,128,.07)}
+.step.end .q{color:var(--out)}
+.step.wait{border-color:var(--dept);background:rgba(251,191,36,.07)}
+.step.wait .q{color:var(--dept)}
+.arrow{align-self:center;color:var(--muted);font-size:13px}
+@media(max-width:700px){.arrow{display:none}.step{flex-basis:100%}}
 /* simulator */
 .sim{background:var(--surf);border:1px solid var(--bdr);border-radius:10px;padding:16px}
 .sim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;margin-bottom:12px}
@@ -146,6 +164,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
 
 <nav class="sidebar">
   <div class="sb-logo">
+    <img class="brand-logo" src="../public/logo.png" alt="Karmarkar logo" width="28" height="28"/>
     <div class="sb-logo-t">Entitlements &amp; Leave</div>
     <div class="sb-logo-s">Hospital Scheduling System</div>
   </div>
@@ -234,9 +253,9 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
     <!-- Staff request -->
     <rect class="bx" x="410" y="340" width="240" height="88" stroke="#f472b6"/>
     <rect x="410" y="340" width="240" height="3" fill="#f472b6"/>
-    <text class="t1" x="424" y="364">Staff request → APPROVED</text>
-    <text class="t2" x="424" y="382">LEAVE: leave_type_key</text>
-    <text class="t2" x="424" y="398">SHIFT: yearlyEntitledPreferredShifts</text>
+    <text class="t1" x="424" y="364">Staff request</text>
+    <text class="t2" x="424" y="382">LEAVE: − on approve (leave_type_key)</text>
+    <text class="t2" x="424" y="398">SHIFT: auto-approved, − on apply</text>
     <text class="t2" x="424" y="414">swaps: no deduction</text>
 
     <!-- Ledger -->
@@ -342,8 +361,9 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td>Other staff updates / same contract re-sent</td><td>No change</td><td>—</td><td class="where">updateStaff</td></tr>
       <tr><td><strong>Monthly top-up</strong></td><td>+ current contract value (<strong>only keys in both the contract and the staff balance</strong>), once per month on the leave type's <code>effective_from</code> day (1st if no leave type; 29–31 clamp to month end). <strong>Skipped for good</strong> if that date is &lt; 28 days after joining.</td><td>ACCRUAL</td><td class="where">entitlementAccrual · monthlyTopUpAllowed</td></tr>
       <tr><td><strong>Yearly top-up</strong></td><td>+ current contract value (<strong>only keys in both the contract and the staff balance</strong>), once a year on <code>effective_from</code> day+month (1 Jan if no leave type; 29 Feb → 28 Feb). Added to what's left — no reset, no cap.</td><td>ACCRUAL</td><td class="where">entitlementAccrual · currentPeriod</td></tr>
-      <tr><td><strong>Request approved</strong></td><td>− inclusive calendar days. LEAVE → its <code>entitlement_key</code>; SHIFT (non-swap) → <code>yearlyEntitledPreferredShifts</code> (or legacy <code>preferredShiftsPerYear</code>). Too little → 409, nothing changes. Key missing → approved, no deduction. Reaches 0 and not in the current contract → key removed.</td><td>— (outcome in request <code>metadata.entitlement_deduction</code>)</td><td class="where">updateStaffRequest · planEntitlementDeduction</td></tr>
-      <tr><td>Request rejected / withdrawn (pending)</td><td>No change</td><td>—</td><td class="where">updateStaffRequest · deleteStaffRequest</td></tr>
+      <tr><td><strong>Preferred shift applied</strong> (SHIFT, non-swap)</td><td>All checks pass → <strong>approved automatically</strong> (no supervisor) and − inclusive calendar days, <strong>at submission</strong>. Can't be withdrawn or re-reviewed afterwards. <code>start_date</code> must be the day after tomorrow or later (today in <code>APP_TIMEZONE</code>, default UTC) → else 400. Key: the body's <code>entitlement_key</code>, or the first held <code>&lt;yearly|monthly&gt;Entitled[Name]PreferredShifts</code> key with enough left, <strong>monthly before yearly</strong> (legacy <code>preferredShiftsPerYear</code> last). No such key → 400; 0 or too few → 409; nothing saved. Reaches 0 and not in the current contract → key removed.</td><td>— (request <code>metadata.entitlement_deduction</code>, <code>charged_on: "APPLY"</code>)</td><td class="where">createStaffRequest · planPreferredShiftCharge (staff row locked)</td></tr>
+      <tr><td><strong>Leave approved</strong></td><td>− inclusive calendar days from its <code>entitlement_key</code>. Too little → 409, nothing changes. Key missing → approved, no deduction. Reaches 0 and not in the current contract → key removed. (Preferred shifts still pending from before charge-on-apply are deducted here too.)</td><td>— (outcome in request <code>metadata.entitlement_deduction</code>)</td><td class="where">updateStaffRequest · planEntitlementDeduction</td></tr>
+      <tr><td>Leave rejected / withdrawn (pending)</td><td>No change</td><td>—</td><td class="where">updateStaffRequest · deleteStaffRequest</td></tr>
       <tr><td>Contract edited</td><td><strong>No change</strong> to its staff. New/changed values only take effect at the next top-up (top-ups use the current contract value).</td><td>—</td><td class="where">contractsController</td></tr>
       <tr><td>Fresh database seeded</td><td>Staff with empty balances get a full (not pro-rated) copy of their contract.</td><td>GRANT</td><td class="where">db-starter-seed · initializeMissingStaffEntitlements</td></tr>
     </tbody>
@@ -396,6 +416,44 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <div class="sec-desc"><span class="tag t-ok">handled</span> = enforced and tested · <span class="tag t-note">by design</span> = intended, but worth knowing · <span class="tag t-lim">limitation</span> = not handled today.</div>
     </div>
   </div>
+  <div class="sec-desc" style="margin-top:4px">How each kind of request is checked, in order. Red text is what the API returns when that check fails; nothing is saved and no balance changes.</div>
+  <div class="lanes">
+    <div class="lane" style="--c:var(--staff)">
+      <div class="lane-h"><b>Leave</b><span><code>request_category: "LEAVE"</code> · deducted when the supervisor approves</span></div>
+      <div class="steps">
+        <div class="step"><span class="q">Valid dates</span>real calendar dates, start ≤ end, ≤ 1 year<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Leave type</span><code>leave_type_key</code> = an ACTIVE leave type's key; no <code>pool_id</code>; shift V<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Who / reviewer</span>own profile (or admin); a supervisor account exists<span class="f">403 · 400</span></div><span class="arrow">→</span>
+        <div class="step wait"><span class="q">PENDING</span>supervisor decides</div><span class="arrow">→</span>
+        <div class="step"><span class="q">Approve: balance</span>days ≤ key balance (key not held → approved, no deduction)<span class="f">409, stays PENDING</span></div><span class="arrow">→</span>
+        <div class="step end"><span class="q">APPROVED</span>days deducted · or REJECTED, no change</div>
+      </div>
+    </div>
+    <div class="lane" style="--c:var(--phys)">
+      <div class="lane-h"><b>Shift preference</b><span><code>request_category: "SHIFT"</code>, no <code>swap</code> · approved automatically</span></div>
+      <div class="steps">
+        <div class="step"><span class="q">Valid dates</span>start ≤ end, ≤ 1 year<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Not too soon</span>start ≥ day after tomorrow (today in <code>APP_TIMEZONE</code>, default UTC)<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Catalog shift</span><code>shift</code> = ACTIVE Shift catalog alias (no O / V / names)<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Key held</span>a <code>yearly|monthly…PreferredShifts</code> key (or the named <code>entitlement_key</code>)<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Enough left</span>balance &gt; 0 and ≥ days (monthly first, then yearly)<span class="f">409</span></div><span class="arrow">→</span>
+        <div class="step end"><span class="q">APPROVED</span>days deducted in the same transaction; roster re-run flagged</div>
+      </div>
+    </div>
+    <div class="lane" style="--c:var(--hr)">
+      <div class="lane-h"><b>Shift swap</b><span><code>request_category: "SHIFT"</code> + <code>swap</code> · supervisor, then admin · no entitlement</span></div>
+      <div class="steps">
+        <div class="step"><span class="q">Valid dates</span>start ≤ end, ≤ 1 year (past dates allowed)<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Both shifts</span><code>shift</code> and <code>swap.preferred_shift</code> are ACTIVE catalog aliases<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Colleague</span>in the org, not yourself, has an active login<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Reviewers</span>another supervisor account + a hospital admin exist<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step wait"><span class="q">PENDING · SUPERVISOR → ADMIN</span>either can reject</div><span class="arrow">→</span>
+        <div class="step"><span class="q">Final approval</span>both still in the org; no rostering run in progress<span class="f">400 · 409, stays PENDING</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Roster matches</span>on each rostered date: requester on <code>shift</code>, colleague on <code>preferred_shift</code><span class="f">409, stays PENDING</span></div><span class="arrow">→</span>
+        <div class="step end"><span class="q">APPROVED</span>the two staff swapped in the stored roster (no solver run)</div>
+      </div>
+    </div>
+  </div>
   <div style="overflow-x:auto"><table class="rtable">
     <thead><tr><th>Scenario</th><th>Behaviour</th><th></th></tr></thead>
     <tbody>
@@ -445,21 +503,65 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td>Key came from a previous contract only</td><td>Kept, but never topped up (top-ups use the current contract)</td><td><span class="tag t-note">by design</span></td></tr>
       <tr><td>Contract value 0</td><td>No top-up row</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Unused leave at the yearly top-up</td><td>Carried over without limit (added, never reset)</td><td><span class="tag t-lim">limitation</span></td></tr>
-      <tr><td>Time zone</td><td>Everything runs in UTC (00:01 UTC); local midnight differs</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Time zone</td><td>Top-ups run in UTC (00:01 UTC); local midnight differs. (The shift-preference date rule uses <code>APP_TIMEZONE</code>, see below.)</td><td><span class="tag t-note">by design</span></td></tr>
       <tr><td>Top-up and approval at the same moment</td><td>Both lock the staff row (<code>SELECT … FOR UPDATE</code>) — no lost update</td><td><span class="tag t-ok">handled</span></td></tr>
 
-      <tr class="grp-row"><td colspan="3">Requests &amp; approval</td></tr>
-      <tr><td>LEAVE sent with <code>pool_id</code> or a shift other than V</td><td>400; shift is stored as V</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>LEAVE sent with the old <code>leave_type_name</code></td><td>400 — <code>leave_type_key</code> is required</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Approval needs more than the balance</td><td>409 with remaining balance; request stays PENDING and can still be rejected</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Staff has no such key</td><td>Approved, <code>entitlement_deduction.reason = "not-tracked"</code></td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr class="grp-row"><td colspan="3">All requests</td></tr>
+      <tr><td>end_date before start_date, not a real date (2027-02-30), or a range over 1 year</td><td>400; nothing saved</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Non-admin submits for someone else's staff profile</td><td>403 (profiles are matched to the login by email)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>New request sent with <code>status: "APPROVED"</code></td><td>400 — new requests can't set their own status</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Request id in the URL is not a UUID</td><td>400 before the database is touched</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Two requests for the same staff member at the same moment</td><td>Staff row locked (<code>SELECT … FOR UPDATE</code>) — balance read and written once at a time</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Overlapping or duplicate requests for the same days</td><td>Not checked — each one is processed (and deducted) on its own</td><td><span class="tag t-lim">limitation</span></td></tr>
       <tr><td>Day counting</td><td>Inclusive calendar days — weekends and public holidays count</td><td><span class="tag t-note">by design</span></td></tr>
-      <tr><td>Multi-month LEAVE on a monthly key</td><td>Whole span deducted at once from the current monthly balance</td><td><span class="tag t-note">by design</span></td></tr>
-      <tr><td>Approved leave later cancelled</td><td>Reviewed requests can't be withdrawn — no refund path</td><td><span class="tag t-lim">limitation</span></td></tr>
-      <tr><td>Two approvals race for the same staff</td><td>Row lock serialises them; the second sees the reduced balance</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Shift swaps</td><td>Never deduct</td><td><span class="tag t-note">by design</span></td></tr>
-      <tr><td>Requests approved before this feature</td><td>Not deducted (no back-fill)</td><td><span class="tag t-note">by design</span></td></tr>
-      <tr><td>Overlapping or duplicate leave requests</td><td>Not checked by the entitlement logic — each approval deducts</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr class="grp-row"><td colspan="3">Leave requests</td></tr>
+      <tr><td>Sent with <code>pool_id</code> or a shift other than V</td><td>400; shift is always stored as V</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Sent with the old <code>leave_type_name</code>, or a key of an INACTIVE leave type</td><td>400 — an ACTIVE leave type's <code>leave_type_key</code> is required</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Sent with <code>entitlement_key</code></td><td>400 — that field is for shift preferences</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>No supervisor account linked (or they are their own supervisor)</td><td>400 — leave needs someone to review it</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Leave in the past</td><td>Allowed (no date limit for leave)</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Approval needs more than the balance</td><td>409 with the remaining balance; stays PENDING and can still be rejected</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Staff member doesn't hold the leave type's key</td><td>Approved, <code>entitlement_deduction.reason = "not-tracked"</code></td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Staff member tries to approve their own leave / supervisor reassigned while pending</td><td>403 / the request follows the current supervisor</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Multi-month leave on a monthly key</td><td>Whole span deducted at once from the current monthly balance</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Approved leave later cancelled</td><td>Decided requests can't be withdrawn — no refund path</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Requests approved before entitlements existed</td><td>Not deducted (no back-fill)</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr class="grp-row"><td colspan="3">Shift preference requests</td></tr>
+      <tr><td>Starts in the past, today or tomorrow</td><td>400 "start_date must be &lt;day after tomorrow&gt; or later"; the day after tomorrow is accepted</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Server in UTC, hospital in India (00:00–05:30 IST)</td><td>"Today" comes from <code>APP_TIMEZONE</code> (e.g. <code>Asia/Kolkata</code>); unset = UTC, so tomorrow could still be accepted in that window</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td><code>shift</code> is <code>O</code>, <code>V</code>, a shift <em>name</em> (Night) or an INACTIVE catalog shift</td><td>400 — only ACTIVE Shift catalog <em>aliases</em> (e.g. N); time off is a LEAVE request</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Staff member holds no <code>…PreferredShifts</code> key</td><td>400 "no preferred-shift entitlement"</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Balance is 0</td><td>409 "No preferred shifts left"</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Fewer days left than requested (needs 3, has 2)</td><td>409; nothing saved</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Holds monthly <em>and</em> yearly keys</td><td>Monthly used first; if it has too few, the yearly key is used</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td><code>entitlement_key</code> named</td><td>Must be a PreferredShifts key the staff member holds (else 400); only that key is used</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td><code>entitlement_key</code> sent on LEAVE or a swap, or not matching the pattern</td><td>400</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>No supervisor account linked</td><td>Still approved automatically — no reviewer is needed</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Key used up to 0 and not in the current contract</td><td>Key removed; the next request gets 400 until a contract adds it back</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Supervisor tries to approve/reject it, or staff tries to withdraw it</td><td>409 — it was already approved on creation</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Staff member wants to cancel an approved preference</td><td>No cancel / refund path today</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Multi-month preference on a monthly key</td><td>Whole span deducted at once from the current monthly balance</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Preference still PENDING from before auto-approval</td><td>Deducted on approval from a held PreferredShifts key, as before</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td><code>pool_id</code> of another organization / left out</td><td>400 / allowed — sent to the solver with <code>pool: null</code></td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr class="grp-row"><td colspan="3">Shift swap requests</td></tr>
+      <tr><td>Swap with yourself, or a colleague outside the organization</td><td>400</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Colleague has no active login</td><td>400 — they must be able to see the request</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td><code>shift</code> or <code>swap.preferred_shift</code> not an ACTIVE catalog alias (incl. <code>O</code>)</td><td>400</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>No other supervisor account, or no hospital admin</td><td>400 on submit (and on forwarding, if the admin disappeared)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Swap dates in the past, today or tomorrow</td><td>Allowed — the date rule applies to shift preferences only</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Supervisor reassigned while the swap is pending</td><td>Follows the current supervisor; the old one gets 403</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Non-admin at stage ADMIN, or an admin approving their own swap</td><td>403</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Two reviewers decide the same stage at once</td><td>The second gets 409 (stage compared on update)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Final approval</td><td>No solver re-run: on each swap date the two staff members' roster entries (pool + shift) are exchanged in <code>employee_centric</code>, <code>pool_centric</code> and <code>date_centric</code>, in the same transaction as the approval. Each pool keeps the same coverage. Recorded in <code>metadata.roster_swap</code>.</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Roster on a swap date no longer shows the requester on <code>shift</code> and the colleague on <code>preferred_shift</code> (roster changed, someone is off)</td><td>409 listing each date and what the roster shows; nothing is swapped, stays PENDING (reject it, or resubmit with the current shifts)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Swap dates whose month has no roster yet</td><td>Approved; those dates are listed in <code>roster_swap.not_rostered_dates</code> and the swap is given to the solver as a fixed request when that month is rostered</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Swap spanning two months (31 Dec – 1 Jan)</td><td>Each month's roster row is locked and swapped; one mismatch anywhere refuses the whole swap</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>A rostering run is in progress at final approval</td><td>409 "approve again once it has finished" — the run would overwrite the swapped roster</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Staff member in a different pool from the colleague</td><td>Each takes the other's pool and shift for that day (no check that they belong to that pool)</td><td><span class="tag t-note">by design</span></td></tr>
+      <tr><td>Later full rostering runs</td><td>The approved swap is sent to the solver as a fixed preference, so a new roster keeps it</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>One staff member has left the organization at final approval</td><td>400; stays PENDING</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Rejected at either stage</td><td>Final — the swap ends; withdrawing is possible only while PENDING</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Balances</td><td>Swaps never use an entitlement</td><td><span class="tag t-note">by design</span></td></tr>
     </tbody>
   </table></div>
 </section>

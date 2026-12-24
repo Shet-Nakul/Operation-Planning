@@ -6,7 +6,7 @@ const payloads = require('../src/services/schedulingPayloadPreparer');
 const manager = require('../src/services/schedulingProcessManager');
 const { mergeRosteringViews } = require('../src/services/rosteringMerge');
 
-test('approved swaps reroster affected overlap groups, exchange both shifts, and unpin old assignments', async () => {
+test('later solver runs keep approved swaps: both shifts fixed as preferences, old assignments unpinned', async () => {
   prisma.staff.findMany = async () => [
     { id: 1, staff_id: 'EMP-1', contract_id: 'DYNAMIC', roles: ['Nurse'], pool_assignments: [{ pool_id: 'POOL-1' }] },
     { id: 2, staff_id: 'EMP-2', contract_id: 'DYNAMIC', roles: ['Nurse'], pool_assignments: [{ pool_id: 'POOL-1' }, { pool_id: 'POOL-2' }] },
@@ -72,60 +72,6 @@ test('pool-scoped persistence preserves other pools, employees, and dates', () =
   assert.deepEqual(existing.pool_centric.P1['2026-11-12'], { D: ['A'] });
 });
 
-test('swap queue retries failed starts and retains approvals arriving during an active run', async () => {
-  const original = { trigger: manager.triggerProcess, state: manager.getProcessState, hook: manager.registerSchedulingCompletionHook, interval: global.setInterval };
-  let completion;
-  let tick;
-  let running = false;
-  let fail = true;
-  const calls = [];
-  manager.getProcessState = () => ({ running });
-  manager.registerSchedulingCompletionHook = hook => { completion = hook; };
-  manager.triggerProcess = async (org, options) => {
-    calls.push({ org, options });
-    if (fail) return { success: false, message: 'Test failure' };
-    running = true;
-    return { success: true };
-  };
-  global.setInterval = callback => { tick = callback; return 0; };
-  try {
-    const queue = require('../src/services/schedulingAutoTrigger');
-    queue.startSchedulingAutoTrigger();
-    const job = { organizationId: 5, requestId: 'req-10', poolIds: ['POOL-1'], startDate: '2026-11-12', endDate: '2027-01-12' };
-    queue.queueSwapRostering(job);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.length, 1);
-    fail = false;
-    tick();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.length, 2);
-    assert.deepEqual(calls[1].options.poolIds, ['POOL-1']);
-    assert.equal(calls[1].options.endDate.toISOString().slice(0, 10), '2027-01-12');
-    queue.queueSwapRostering({ ...job, requestId: 'req-11', poolIds: ['POOL-2'] });
-    assert.equal(calls.length, 2);
-    running = false;
-    completion(5, true);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.length, 3);
-    assert.deepEqual(calls[2].options.poolIds, ['POOL-2']);
-    running = false;
-    completion(5, false);
-    tick();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.length, 4);
-    running = false;
-    completion(5, true);
-    tick();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.length, 4);
-  } finally {
-    manager.triggerProcess = original.trigger;
-    manager.getProcessState = original.state;
-    manager.registerSchedulingCompletionHook = original.hook;
-    global.setInterval = original.interval;
-  }
-});
-
 test('a scoped solver run persists merged results and rejects a concurrent start during payload preparation', async () => {
   const { WebSocketServer } = require('ws');
   const ws = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -179,4 +125,32 @@ test('a scoped solver run persists merged results and rejects a concurrent start
     for (const socket of ws.clients) socket.terminate();
     await new Promise(resolve => ws.close(resolve));
   }
+});
+
+const { swapInRosterViews, datesByMonth } = require('../src/services/rosterSwap');
+
+test('swapInRosterViews: same pool swap, role-based (pool null) entries, and inputs left untouched', () => {
+  const views = {
+    employee_centric: { A: { d1: { pool: 'P', shift: 'D' } }, B: { d1: { pool: 'P', shift: 'N' } }, C: { d1: { pool: null, shift: 'D' } } },
+    pool_centric: { P: { d1: { D: ['A'], N: ['B'] } } },
+    date_centric: { d1: { P: { D: ['A'], N: ['B'] } } },
+  };
+  const copy = JSON.stringify(views);
+  const same = swapInRosterViews(views, { requester: 'A', colleague: 'B', requesterShift: 'D', colleagueShift: 'N', dates: ['d1'] });
+  assert.equal(same.ok, true);
+  assert.deepEqual(same.views.pool_centric.P.d1, { D: ['B'], N: ['A'] });
+  assert.deepEqual(same.views.date_centric.d1.P, { D: ['B'], N: ['A'] });
+  assert.equal(JSON.stringify(views), copy);
+  // a staff member without a pool only changes in employee_centric
+  const rolesOnly = swapInRosterViews(views, { requester: 'C', colleague: 'B', requesterShift: 'D', colleagueShift: 'N', dates: ['d1'] });
+  assert.deepEqual(rolesOnly.views.employee_centric.C.d1, { pool: 'P', shift: 'N' });
+  assert.deepEqual(rolesOnly.views.employee_centric.B.d1, { pool: null, shift: 'D' });
+  assert.deepEqual(rolesOnly.views.pool_centric.P.d1, { D: ['A'], N: ['C'] });
+  // missing entry -> mismatch, nothing changed
+  const missing = swapInRosterViews(views, { requester: 'A', colleague: 'Z', requesterShift: 'D', colleagueShift: 'N', dates: ['d1'] });
+  assert.deepEqual(missing, { ok: false, mismatches: [{ date: 'd1', requester: { pool: 'P', shift: 'D' }, colleague: null }] });
+});
+
+test('datesByMonth splits a swap across roster months', () => {
+  assert.deepEqual(datesByMonth(['2026-12-31', '2027-01-01']), [{ year: 2026, month: 12, dates: ['2026-12-31'] }, { year: 2027, month: 1, dates: ['2027-01-01'] }]);
 });

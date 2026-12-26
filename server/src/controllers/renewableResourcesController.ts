@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { getOrgFilter } from '../utils/getOrgFilter';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
+import { appClockParts, appTimeString, parseAppDateTime } from '../config/appTime';
 
 const DAYS = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'] as const;
 const TIME_RE = /^\d{2}:\d{2}$/;
@@ -49,20 +50,21 @@ function computeCurrentStatus(
 
   // 1. Active reservation covering now → RESERVED
   for (const r of activeReservations) {
-    const from = new Date(r.from_datetime + (r.from_datetime.includes('Z') || r.from_datetime.includes('+') ? '' : 'Z'));
-    const to   = new Date(r.to_datetime   + (r.to_datetime.includes('Z')   || r.to_datetime.includes('+')   ? '' : 'Z'));
+    const from = parseAppDateTime(r.from_datetime); // no offset = wall-clock time in APP_TIMEZONE
+    const to   = parseAppDateTime(r.to_datetime);
     if (nowMs >= from.getTime() && nowMs <= to.getTime()) {
       return { current_status: 'RESERVED', status_till: r.to_datetime };
     }
   }
 
   // 2. Block booking covering now → BLOCKED
-  const todayDay = DAYS[now.getUTCDay() === 0 ? 6 : now.getUTCDay() - 1];
-  const nowTime = `${String(now.getUTCHours()).padStart(2,'0')}:${String(now.getUTCMinutes()).padStart(2,'0')}`;
+  const weekday = appClockParts(now).weekday; // APP_TIMEZONE
+  const todayDay = DAYS[weekday === 0 ? 6 : weekday - 1];
+  const nowTime = appTimeString(now);
   for (const bb of blockBookings) {
     if (bb.type === 'date_range') {
-      const from = new Date(bb.from + (bb.from.includes('Z') || bb.from.includes('+') ? '' : 'Z'));
-      const to   = new Date(bb.to   + (bb.to.includes('Z')   || bb.to.includes('+')   ? '' : 'Z'));
+      const from = parseAppDateTime(bb.from);
+      const to   = parseAppDateTime(bb.to);
       if (nowMs >= from.getTime() && nowMs <= to.getTime()) {
         return { current_status: 'BLOCKED', status_till: bb.to };
       }

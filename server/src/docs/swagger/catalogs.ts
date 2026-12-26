@@ -296,6 +296,106 @@ export const catalogsDocs = {
       },
     },
   },
+  '/api/catalogs/wards': {
+    post: {
+      tags: ['Catalogs'],
+      summary: 'Create Ward',
+      requestBody: {
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                organization_id: { type: 'number' },
+                name: { type: 'string', example: 'General Ward' },
+                description: { type: 'string', example: 'Adult general medical ward' },
+                status: { type: 'string', example: 'ACTIVE' },
+              },
+              required: ['organization_id', 'name'],
+            },
+          },
+        },
+      },
+      responses: {
+        201: {
+          description: 'Created',
+          content: {
+            'application/json': {
+              example: {
+                success: true,
+                data: {
+                  id: 1, organization_id: 1, name: 'General Ward', description: 'Adult general medical ward', status: 'ACTIVE',
+                  created_at: '2026-12-15T09:00:00.000Z', updated_at: '2026-12-15T09:00:00.000Z',
+                },
+                message: 'Ward created successfully',
+              },
+            },
+          },
+        },
+        400: { description: 'Validation error (e.g. invalid name)' },
+        409: { description: 'A ward with this name already exists for this organization' },
+      },
+    },
+    get: {
+      tags: ['Catalogs'],
+      summary: 'Get Wards',
+      parameters: [{ name: 'orgId', in: 'query', schema: { type: 'number' } }],
+      responses: {
+        200: {
+          description: 'Success',
+          content: {
+            'application/json': {
+              example: {
+                success: true,
+                data: [
+                  { id: 1, organization_id: 1, name: 'General Ward', description: 'Adult general medical ward', status: 'ACTIVE', created_at: '2026-12-15T09:00:00.000Z', updated_at: '2026-12-15T09:00:00.000Z' },
+                  { id: 2, organization_id: 1, name: 'ICU', description: 'Intensive care unit', status: 'ACTIVE', created_at: '2026-12-15T09:05:00.000Z', updated_at: '2026-12-15T09:05:00.000Z' },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  '/api/catalogs/wards/{id}': {
+    put: {
+      tags: ['Catalogs'],
+      summary: 'Update Ward',
+      description: 'Renaming a ward also updates the `ward` name on every staff member and resource pool assigned to it.',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }],
+      requestBody: {
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                description: { type: 'string' },
+                status: { type: 'string', example: 'INACTIVE' },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        200: { description: 'Updated' },
+        404: { description: 'Ward not found' },
+        409: { description: 'A ward with this name already exists for this organization' },
+      },
+    },
+    delete: {
+      tags: ['Catalogs'],
+      summary: 'Delete Ward',
+      description: 'Fails with 409 if any staff member or resource pool is assigned to the ward - deactivate it instead by setting status to "INACTIVE".',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }],
+      responses: {
+        200: { description: 'Deleted' },
+        404: { description: 'Ward not found' },
+        409: { description: 'Ward is assigned to staff or resource pools and cannot be deleted' },
+      },
+    },
+  },
   '/api/catalogs/shift': {
     post: {
       tags: ['Catalogs'],
@@ -354,7 +454,7 @@ export const catalogsDocs = {
     delete: {
       tags: ['Catalogs'],
       summary: 'Delete Shift',
-      description: 'Fails with 409 if the shift is referenced by any staff weekly template or pool demand configuration - deactivate it instead by setting status to "INACTIVE".',
+      description: 'Fails with 409 if the shift is referenced by any staff weekly template, pool demand configuration or attendance entry - deactivate it instead by setting status to "INACTIVE".',
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }],
       responses: {
         204: { description: 'Deleted' },

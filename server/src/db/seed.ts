@@ -26,6 +26,12 @@ async function main() {
     create: { name: 'USER', description: 'Standard User' },
   });
 
+  const superAdminRole = await prisma.role.upsert({
+    where: { name: 'SUPERADMIN' },
+    update: {},
+    create: { name: 'SUPERADMIN', description: 'System-wide administrator' },
+  });
+
   // 2. Seed Organization
   const org = await prisma.organization.upsert({
     where: { id: 1 },
@@ -40,6 +46,18 @@ async function main() {
 
   // 3. Seed Users
   const password = await bcrypt.hash('password123', 10);
+
+  await prisma.user.upsert({
+    where: { email: process.env.SUPER_ADMIN_EMAIL || 'superadmin@karmarker.com' },
+    update: {},
+    create: {
+      role_id: superAdminRole.id,
+      first_name: 'Super',
+      last_name: 'Admin',
+      email: process.env.SUPER_ADMIN_EMAIL || 'superadmin@karmarker.com',
+      password_hash: await bcrypt.hash(process.env.SUPER_ADMIN_PASSWORD || 'Karmarker@2026', 10),
+    },
+  });
   
   // Default Admin
   await prisma.user.upsert({
@@ -228,9 +246,9 @@ async function main() {
 
   // 7.1.1. Seed Leave Types
   const leaveTypes = [
-    { name: "Annual Leave", description: "Paid annual leave" },
-    { name: "Sick Leave", description: "Paid sick leave" },
-    { name: "Compensatory Off", description: "Time off in lieu of overtime" },
+    { name: "Annual Leave", description: "Paid annual leave", entitlement_key: "yearlyEntitledAnnualLeaves" },
+    { name: "Sick Leave", description: "Paid sick leave", entitlement_key: "yearlyEntitledSickLeaves" },
+    { name: "Compensatory Off", description: "Time off in lieu of overtime", entitlement_key: "yearlyEntitledCompensatoryOffLeaves" },
   ];
   for (const leaveType of leaveTypes) {
     await prisma.leaveType.upsert({
@@ -240,6 +258,8 @@ async function main() {
         organization_id: org.id,
         name: leaveType.name,
         description: leaveType.description,
+        entitlement_key: leaveType.entitlement_key,
+        effective_from: "2026-01-01",
       },
     });
   }
@@ -665,7 +685,7 @@ async function main() {
       status: "Active",
       staff_tags: ["tag_surgeon"],
       configuration: {
-        annualEntitlements: { yearlyLeaves: 28, preferredShiftsPerYear: 12 },
+        annualEntitlements: { yearlyLeaves: 28, yearlyEntitledCasualLeaves: 12, yearlyEntitledCMLeaves: 10, monthlyEntitledPayedLeaves: 2, preferredShiftsPerYear: 12 },
         weeklyHours: 40.0,
         weeklyBreakMinutes: 300,
         activeDaysPerWeek: 5
@@ -687,6 +707,9 @@ async function main() {
       configuration: {
         annualEntitlements: {
           yearlyEntitledLeaves: 25,
+          yearlyEntitledCasualLeaves: 12,
+          yearlyEntitledCMLeaves: 10,
+          monthlyEntitledPayedLeaves: 2,
           yearlyEntitledPreferredShifts: 12
         },
         schedulingRules: {
@@ -729,10 +752,52 @@ async function main() {
   });
 
   // 11. Seed Staff (from user input)
+  await prisma.staff.upsert({
+    where: { staff_id: "STAFF-0103" },
+    update: {},
+    create: {
+      organization_id: org.id,
+      staff_id: "STAFF-0103",
+      name: "Dr. Emily Davis",
+      address: "123 East 8th Street, Vancouver, BC V5K 2L3",
+      phone: "+1-604-555-0199",
+      email: "emily.davis@hospital.ca",
+      profile_picture: "https://example.com/profiles/emily_davis.jpg",
+      department_id: criticalCareDept.id,
+      department: "Critical Care",
+      designation: "Consultant Anesthesiologist",
+      contract_id: "DYN-0001",
+      supervisor: "Dr. Michael Anderson",
+      skills: [
+        "General Anesthesia",
+        "Regional Anesthesia",
+        "Airway Management",
+        "Critical Care",
+        "Pain Management",
+        "Preoperative Assessment",
+        "Intraoperative Monitoring",
+        "Emergency Anesthesia",
+      ],
+      certifications: [
+        "Medical License - BC",
+        "Royal College Certified - Anesthesiology",
+        "Advanced Cardiac Life Support (ACLS)",
+        "Advanced Trauma Life Support (ATLS)",
+      ],
+      roles: ["Senior Anesthesiologist", "Anesthesiologist"],
+      role_distribution: {
+        "Senior Anesthesiologist": 0.8,
+        Anesthesiologist: 0.2,
+      },
+      weekly_template: {},
+      pool_assignments: [],
+    },
+  });
+
   // Example 1: Dynamic Role Distribution (No weekly template)
   await prisma.staff.upsert({
     where: { staff_id: 'STAFF-0001' },
-    update: {},
+    update: { supervisor: "Dr. Emily Davis" },
     create: {
       organization_id: org.id,
       staff_id: "STAFF-0001",
@@ -745,7 +810,7 @@ async function main() {
       department: "Critical Care",
       designation: "Senior Staff Nurse",
       contract_id: "DYN-0001",
-      supervisor: "Dr. Emily Thompson",
+      supervisor: "Dr. Emily Davis",
       skills: ["ACLS", "Critical Care Nursing", "Ventilator Management", "Patient Assessment"],
       certifications: ["Registered Nurse (RN) - BC", "ACLS Certified", "CCRN"],
       roles: ["Senior Staff Nurse", "Charge Nurse", "Preceptor"],
@@ -765,7 +830,7 @@ async function main() {
   // Example 2: Static/Template-based (With weekly template)
   await prisma.staff.upsert({
     where: { staff_id: 'STAFF-0002' },
-    update: {},
+    update: { supervisor: "Dr. Emily Davis" },
     create: {
       organization_id: org.id,
       staff_id: "STAFF-0002",
@@ -778,7 +843,7 @@ async function main() {
       department: "Critical Care",
       designation: "Senior Staff Nurse",
       contract_id: "STA-0001",
-      supervisor: "Dr. Emily Thompson",
+      supervisor: "Dr. Emily Davis",
       skills: ["ACLS", "Critical Care Nursing", "Ventilator Management", "Patient Assessment"],
       certifications: ["Registered Nurse (RN) - BC", "ACLS Certified", "CCRN"],
       roles: ["Senior Staff Nurse", "Charge Nurse", "Preceptor"],
@@ -802,6 +867,11 @@ async function main() {
         { "pool_name": "Trauma Surgical Team", "pool_id": "TRA-SUR-0001" }
       ]
     }
+  });
+
+  await prisma.staff.updateMany({
+    where: { supervisor: "Dr. Emily Thompson" },
+    data: { supervisor: "Dr. Emily Davis" },
   });
 
   // 12. Seed Renewable Resource Pools
@@ -1996,9 +2066,10 @@ async function main() {
 
   if (staff_dr_sarah) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 1 },
+      where: { id: '00000000-0000-4000-8000-000000000001' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000001',
         organization_id: org.id,
         staff_id: staff_dr_sarah.id,
         request_type: 'LEAVE',
@@ -2015,9 +2086,10 @@ async function main() {
 
   if (staff_james && ssnPool) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 2 },
+      where: { id: '00000000-0000-4000-8000-000000000002' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000002',
         organization_id: org.id,
         staff_id: staff_james.id,
         request_type: 'SHIFT',
@@ -2034,9 +2106,10 @@ async function main() {
 
   if (staff_jessica && icuPool) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 3 },
+      where: { id: '00000000-0000-4000-8000-000000000003' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000003',
         organization_id: org.id,
         staff_id: staff_jessica.id,
         request_type: 'SHIFT',
@@ -2055,9 +2128,10 @@ async function main() {
   const staff_emma = await prisma.staff.findUnique({ where: { staff_id: 'STAFF-0022' } });
   if (staff_emma && sickLeave) {
     await prisma.leaveShiftRequest.upsert({
-      where: { id: 4 },
+      where: { id: '00000000-0000-4000-8000-000000000004' },
       update: {},
       create: {
+        id: '00000000-0000-4000-8000-000000000004',
         organization_id: org.id,
         staff_id: staff_emma.id,
         request_type: 'LEAVE',

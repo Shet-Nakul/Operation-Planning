@@ -2,6 +2,7 @@ import prisma from '../models/prisma';
 import logger from '../config/logger';
 import { ContractType } from '@prisma/client';
 import { weightedConstraints } from '../config/schedulingConfig';
+import { appDay, appToday, appDateString } from '../config/appTime';
 
 function toFiniteNumber(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -22,9 +23,11 @@ function toSolverWeeklyDemand(item: Record<string, any>): Record<string, number>
   };
 }
 
+export type ScheduleOptions = { triggerDate?: Date; endDate?: Date; poolIds?: string[] };
+
 export async function prepareSchedulePayload(
   organizationId: number,
-  options?: { triggerDate?: Date }
+  options?: ScheduleOptions
 ): Promise<any[]> {
   try {
     // Get staff data
@@ -58,15 +61,19 @@ export async function prepareSchedulePayload(
     // Determine start date and horizon.
     // Dirty trigger (triggerDate supplied): start from today, cover remaining days of current month.
     // Normal trigger (cron / manual): start from first day of next month, full month.
-    const currentDate = new Date();
+    const currentDate = appToday(); // calendar day in APP_TIMEZONE
     let startDate: Date;
     let numDays: number;
 
     if (options?.triggerDate) {
-      const td = options.triggerDate;
-      startDate = new Date(Date.UTC(td.getUTCFullYear(), td.getUTCMonth(), td.getUTCDate()));
-      const lastDayOfMonth = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, 0)).getUTCDate();
-      numDays = lastDayOfMonth - startDate.getUTCDate() + 1;
+      startDate = appDay(options.triggerDate);
+      // 1. Get the last day of NEXT month
+      const defaultEnd = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 2, 0));
+      const endDate = options.endDate && options.endDate > defaultEnd ? options.endDate : defaultEnd;
+
+      // 2. Calculate the difference in days (adding 1 to make it inclusive of the start date)
+      const diffTime = endDate.getTime() - startDate.getTime();
+      numDays = Math.round(diffTime / (1000 * 60 * 60 * 24)) + 1;
     } else {
       startDate = new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() + 1, 1));
       numDays = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, 0)).getUTCDate();
@@ -201,10 +208,11 @@ export async function prepareSchedulePayload(
         organization_id: organizationId,
         status: 'APPROVED'
       },
-      include: { staff: true }
+      include: { staff: true },
+      orderBy: [{ updated_by_at: 'asc' }, { id: 'asc' }],
     });
 
-    const formatRequestDay = (date: Date) => date.toISOString().split('T')[0];
+    const formatRequestDay = (date: Date) => appDateString(date);
     const getDatesBetween = (start: string, end: string) => {
       const dates: string[] = [];
       let current = new Date(`${start}T00:00:00Z`);
@@ -220,9 +228,10 @@ export async function prepareSchedulePayload(
     acceptedStaffRequests.forEach((request: any) => {
       const staffExternalId = request.staff?.staff_id;
       if (!staffExternalId) return;
-      const poolId = typeof request.pool_id === 'string' ? request.pool_id : null;
-      const shift = request.shift || "V";
-      const requestDate = request.created_at ? formatRequestDay(new Date(request.created_at)) : formatRequestDay(new Date());
+      const poolId = typeof request.metadata?.pool_id === 'string' ? request.metadata.pool_id : null;
+      const shift = request.metadata?.swap ? request.metadata.preferred_shift : request.shift_preference || "V";
+      if (typeof shift !== 'string' || !shift) throw new Error(`Approved request ${request.id} is missing its requested shift`);
+      const requestDate = formatRequestDay(request.created_at ? new Date(request.created_at) : new Date());
 
       if (!acceptedRequestMap[staffExternalId]) {
         acceptedRequestMap[staffExternalId] = [];
@@ -234,6 +243,15 @@ export async function prepareSchedulePayload(
         start_date: request.start_date,
         end_date: request.end_date
       });
+      if (request.metadata?.swap) {
+        const targetId = request.metadata.target_staff_code
+          ?? (typeof request.metadata.target_staff_id === 'string' ? request.metadata.target_staff_id : staff.find(member => member.id === request.metadata.target_staff_id)?.staff_id);
+        if (typeof targetId !== 'string' || !targetId || !request.shift_preference) throw new Error(`Approved swap ${request.id} is missing its colleague or original shift`);
+        (acceptedRequestMap[targetId] ??= []).push({
+          pool: null, shift: request.shift_preference, day_of_request: requestDate,
+          start_date: request.start_date, end_date: request.end_date,
+        });
+      }
     });
 
     // Helper to convert camelCase to snake_case
@@ -469,6 +487,8 @@ export async function prepareSchedulePayload(
                         status: 'accepted',
                         day_of_request: request.day_of_request
                     };
+                    // A saved assignment must not pin the employee to the pre-swap shift.
+                    if (assignedSchedules[empId]) delete assignedSchedules[empId][date];
                 });
             });
 
@@ -494,7 +514,9 @@ export async function prepareSchedulePayload(
 
     // Prepare payloads for all groups, filter out groups with less than 2 dynamic contract employees
     const payloads: any[] = [];
+    const requestedPoolIds = options?.poolIds;
     for (let groupIdx = 0; groupIdx < groupedEmployee.length; groupIdx++) {
+        if (requestedPoolIds && !groupPools[groupIdx].some(poolId => requestedPoolIds.includes(poolId))) continue;
         const groupEmployees = groupedEmployee[groupIdx];
         const payload = preparePayloadForGroup(groupEmployees, groupPools[groupIdx]);
         if (payload !== null) {

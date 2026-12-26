@@ -293,7 +293,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
           <div class="fr"><span class="fn">schedule_date</span><span class="fv">Day-of-month the scheduling cron auto-fires (1–31, clamps on short months).</span></div>
         </div>
         <div class="fb use"><strong>Planning:</strong> <code>horizon</code>, <code>resolution</code>, <code>operation_hours</code> injected into every surgery planning payload.</div>
-        <div class="fb use"><strong>Scheduling:</strong> <code>schedule_date</code> drives the 00:10 UTC daily cron.</div>
+        <div class="fb use"><strong>Scheduling:</strong> <code>schedule_date</code> drives the daily 00:10 cron (in <code>APP_TIMEZONE</code>).</div>
         <div class="fb lim"><strong>Limitation:</strong> Single row per org — no per-department or per-season overrides. Mutating this triggers planning auto-run within 10 s.</div>
         <div class="rels"><span class="rel" style="border-color:var(--access);color:var(--access)">Org → GlobalSettings <span class="rel-card">1:1</span></span></div>
       </div>
@@ -546,7 +546,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
               <div class="fr"><span class="fn">reference_id</span><span class="fv">Optional link to a surgery ID or patient.</span></div>
               <div class="fr"><span class="fn">status</span><span class="fv">ACTIVE / CANCELLED.</span></div>
             </div>
-            <div class="fb feat">Used in <code>current_state</code> computation. Any ACTIVE reservation covering current UTC time makes the resource appear RESERVED. Managed via <code>/api/pools/:id/resources/:rid/reservations</code>.</div>
+            <div class="fb feat">Used in <code>current_state</code> computation. Any ACTIVE reservation covering the current time in <code>APP_TIMEZONE</code> makes the resource appear RESERVED. Managed via <code>/api/pools/:id/resources/:rid/reservations</code>.</div>
           </div>
         </div>
       </div>
@@ -666,7 +666,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
           <div class="fr"><span class="fn">surgery_id</span><span class="fv">Server-generated: <code>SURG-&lt;3-letter prefix&gt;-####</code>. Patient name never sent to solver.</span></div>
           <div class="fr"><span class="fn">department_id</span><span class="fv">FK → Department. String <code>department</code> auto-derived.</span></div>
           <div class="fr"><span class="fn">status</span><span class="fv">Lifecycle: DRAFT → ESTIMATED → PLANNING → PLANNED → IN_PROGRESS → DONE | CANCELLED.</span></div>
-          <div class="fr"><span class="fn">time_windows</span><span class="fv">JSON: <code>{earliest_date, latest_date, planned_start, planned_by}</code>. Bare UTC datetimes.</span></div>
+          <div class="fr"><span class="fn">time_windows</span><span class="fv">JSON: <code>{earliest_date, latest_date, planned_start, planned_by}</code>. Bare datetimes, read as <code>APP_TIMEZONE</code> local time.</span></div>
           <div class="fr"><span class="fn">stages</span><span class="fv">JSON: five phases (<code>pre_op, operative, post_op, sterilization, recovery</code>) each as array of role requirements.</span></div>
         </div>
         <div class="fb use"><strong>Planning:</strong> Surgeries with eligible status (from SurgeryStatusCatalog <code>to_plan=true</code>) sent to solver grouped by department. Before send: ESTIMATED → PLANNING. On solver completed: PLANNING → PLANNED. Time-based scheduler advances IN_PROGRESS → DONE.</div>

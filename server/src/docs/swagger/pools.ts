@@ -69,7 +69,7 @@ const poolResourceResponseSchema = {
       enum: ['AVAILABLE', 'RESERVED', 'BLOCKED', 'MAINTENANCE'],
       readOnly: true,
       description: [
-        'Live state computed at read time (UTC):',
+        'Live state computed at read time, using the current date and time in `APP_TIMEZONE`:',
         '1. `RESERVED` — if any ACTIVE reservation covers the current time today.',
         '2. `BLOCKED` — if the current day+time falls in a `block_bookings` window.',
         '3. Stored `status` otherwise.',
@@ -154,6 +154,8 @@ export const poolsDocs = {
                         pool_id: { type: 'string', example: 'TRA-SUR-0001' },
                         pool_name: { type: 'string', example: 'Trauma Surgical Team' },
                         department_id: { type: 'number' },
+                        ward_id: { type: 'number', nullable: true, example: 2, description: 'Linked ward (optional)' },
+                        ward: { type: 'string', nullable: true, example: 'Cardiac Ward', description: 'Ward name, set by the server from ward_id' },
                         location: { type: 'string' },
                         primary_role: { type: 'string', description: 'Clinical role this pool primarily covers (StaffTag name)' },
                         total_members: { type: 'number', description: 'Staff currently assigned via pool_assignments' },
@@ -193,6 +195,7 @@ export const poolsDocs = {
                 organization_id: { type: 'number' },
                 pool_name: { type: 'string', example: 'Trauma Surgical Team' },
                 department_id: { type: 'number' },
+                ward_id: { type: 'number', nullable: true, example: 2, description: 'Optional ward from /api/catalogs/wards (same organization, else 400). Not linked to the department. The server sets `ward` from it.' },
                 location: { type: 'string' },
                 primary_role: { type: 'string', description: 'Primary clinical role (must match a StaffTag name)', example: 'Senior Surgeon' },
                 static_pct: { type: 'number', default: 50, description: 'Target % of STATIC contract staff in this pool' },
@@ -292,6 +295,7 @@ export const poolsDocs = {
               properties: {
                 pool_name: { type: 'string' },
                 department_id: { type: 'number' },
+                ward_id: { type: 'number', nullable: true, example: 2, description: 'Set or change the ward; `null` clears ward_id and ward.' },
                 location: { type: 'string' },
                 primary_role: { type: 'string' },
                 static_pct: { type: 'number' },
@@ -553,7 +557,7 @@ export const poolsDocs = {
       tags: ['HR Pool Resources'],
       summary: 'Create a reservation for an HR pool resource',
       description: [
-        'Books a specific date+time window for this physical resource. While the booking is ACTIVE and covers the current UTC time,',
+        'Books a specific date+time window for this physical resource. While the booking is ACTIVE and covers the current time (in `APP_TIMEZONE`),',
         '`current_state` on the resource will return `"RESERVED"` regardless of the stored `status` field.',
         '',
         'Use `reference_id` to link the reservation to an external entity (e.g. a `surgery_id`).',

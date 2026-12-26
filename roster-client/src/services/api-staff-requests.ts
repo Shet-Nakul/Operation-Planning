@@ -27,6 +27,10 @@ export type EntitlementDeduction =
 
 export type StaffRequestMetadata = Record<string, any> & {
   entitlement_deduction?: EntitlementDeduction;
+  /** Preferred shifts are approved by the server as soon as they are created. */
+  auto_approved?: boolean;
+  /** Set when a swap is finally approved: dates changed in the roster, and dates that have no roster yet. */
+  roster_swap?: { applied_dates: string[]; not_rostered_dates: string[]; at: string };
 };
 
 export type RequestCatalogOption = {
@@ -46,6 +50,8 @@ export function createStaffRequest(body: {
   request_category: 'LEAVE' | 'SHIFT';
   leave_type_key?: string;
   shift?: string;
+  /** Preferred shifts only: which PreferredShifts balance to charge. */
+  entitlement_key?: string;
   start_date: string;
   end_date: string;
   reason: string;
@@ -74,6 +80,7 @@ function notifyRequestsChanged(request: StaffRequest) {
 }
 
 export function staffRequestStage(request: StaffRequest) {
+  if (request.status === 'APPROVED' && request.metadata?.auto_approved) return 'Auto-approved';
   if (request.status !== 'PENDING') return request.status === 'APPROVED' ? 'Approved' : 'Rejected';
   return request.metadata?.swap && request.metadata.stage === 'ADMIN' ? 'Awaiting hospital admin' : 'Awaiting supervisor';
 }

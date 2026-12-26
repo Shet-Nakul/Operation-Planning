@@ -3,6 +3,7 @@ import { Check, X, RefreshCw, UserRound, Users, ClipboardList, Clock, Search, Ch
 import { cn } from '../lib/utils';
 import { getStaffRequests, getSupervisorTeam, reviewStaffRequest, staffRequestStage, type StaffRequest } from '../services/api-staff-requests';
 import type { ServerStaff } from '../services/api-staff';
+import { staffRequestTitle, swapDecisionMessage, swapRosterOutcome } from '../lib/shiftRequests';
 
 const PAGE_SIZE = 10;
 const tableHeading = 'px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-left';
@@ -10,10 +11,6 @@ const controlStyle = 'h-9 rounded-lg border border-slate-200 bg-white px-3 text-
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
-}
-
-function requestTitle(request: StaffRequest) {
-  return request.metadata?.swap ? 'Shift Swap' : request.leave_type_name || (request.shift === 'O' ? 'Shift Off' : request.shift || 'Shift Request');
 }
 
 function TablePagination({ page, count, label, onChange }: { page: number; count: number; label: string; onChange: (page: number) => void }) {
@@ -36,6 +33,7 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
   const [requests, setRequests] = useState<StaffRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reviewError, setReviewError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -72,24 +70,24 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
   const review = async (request: StaffRequest, decision: 'APPROVED' | 'REJECTED') => {
     if (reviewingId !== null) return;
     setReviewingId(request.id);
-    setError('');
+    setReviewError('');
     setSuccessMessage('');
     try {
       const saved = await reviewStaffRequest(request.id, decision);
       setSuccessMessage(saved.metadata?.swap
-        ? saved.status === 'APPROVED' ? 'Shift swap approved. Rostering for the affected pools has been queued.'
-          : saved.status === 'PENDING' ? 'Shift swap forwarded to hospital admin for final approval.' : 'Shift swap rejected.'
+        ? swapDecisionMessage(saved)
         : 'Request decision saved.');
       setRefreshTick(previous => previous + 1);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to save decision');
+      setReviewError(reason instanceof Error ? reason.message : 'Unable to save decision');
+      setRefreshTick(previous => previous + 1);
     } finally {
       setReviewingId(null);
     }
   };
 
   const visible = requests.filter(request => (status === 'ALL' || request.status === status) &&
-    [request.staff_id, request.staff_name, request.staff_department, request.staff_designation, requestTitle(request), request.reason, request.metadata?.target_colleague_name]
+    [request.staff_id, request.staff_name, request.staff_department, request.staff_designation, staffRequestTitle(request), request.reason, request.metadata?.target_colleague_name]
       .some(value => String(value || '').toLowerCase().includes(requestSearch.trim().toLowerCase())));
   const filteredTeam = team.filter(member => [member.staff_id, member.name, member.department, member.ward, member.designation, member.email]
     .some(value => (value || '').toLowerCase().includes(teamSearch.trim().toLowerCase())));
@@ -110,6 +108,7 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
     </header>
 
     {error && <div role="alert" className="flex items-center gap-3 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700"><AlertCircle size={18} className="shrink-0" />{error}</div>}
+    {reviewError && <div role="alert" className="flex items-center gap-3 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700"><AlertCircle size={18} className="shrink-0" /><span className="min-w-0 flex-1 break-words">{reviewError}</span><button type="button" aria-label="Dismiss error" onClick={() => setReviewError('')}><X size={16} /></button></div>}
     {successMessage && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800">{successMessage}</p>}
     {loading && !loaded && <p role="status" className="text-sm text-slate-500">Loading team and requests...</p>}
     {loaded && directReportsOnly && !team.length && <section className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
@@ -146,7 +145,7 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
               {visible.slice((currentRequestPage - 1) * PAGE_SIZE, currentRequestPage * PAGE_SIZE).map(request => <tr key={request.id} className="group transition-colors hover:bg-slate-50/50">
                 <td className="whitespace-nowrap px-6 py-5 font-mono text-xs text-slate-600">{request.staff_id}</td>
                 <td className="px-6 py-5"><div className="flex items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">{initials(request.staff_name || '')}</div><div className="min-w-36"><p className="text-sm font-bold text-slate-900">{request.staff_name}</p><p className="mt-0.5 text-xs text-slate-500">{request.staff_designation || request.staff_department || '-'}</p></div></div></td>
-                <td className="px-6 py-5"><div className="flex min-w-32 items-center gap-2 text-sm font-semibold text-slate-800">{request.metadata?.swap ? <ArrowRightLeft size={15} className="shrink-0 text-indigo-600" /> : <CalendarDays size={15} className="shrink-0 text-blue-600" />}{requestTitle(request)}</div>{request.metadata?.swap && <p className="mt-1 text-xs text-slate-500">With {request.metadata.target_colleague_name}</p>}</td>
+                <td className="px-6 py-5"><div className="flex min-w-32 items-center gap-2 text-sm font-semibold text-slate-800">{request.metadata?.swap ? <ArrowRightLeft size={15} className="shrink-0 text-indigo-600" /> : <CalendarDays size={15} className="shrink-0 text-blue-600" />}{staffRequestTitle(request)}</div>{request.metadata?.swap && <><p className="mt-1 text-xs text-slate-500">With {request.metadata.target_colleague_name}</p><p className="mt-0.5 text-xs font-semibold text-slate-600">{request.metadata.own_shift || request.shift} ? {request.metadata.preferred_shift}</p>{request.status === 'APPROVED' && swapRosterOutcome(request) && <p className="mt-0.5 max-w-56 text-xs text-emerald-700">{swapRosterOutcome(request)}</p>}</>}</td>
                 <td className="px-6 py-5"><p className="whitespace-nowrap text-xs font-semibold text-slate-700">{request.start_date} - {request.end_date}</p><p className="mt-1 max-w-xs whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-500">{request.reason || 'No reason provided'}</p></td>
                 <td className="px-6 py-5"><span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-bold', request.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : request.status === 'REJECTED' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700')}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{staffRequestStage(request)}</span></td>
                 <td className="px-6 py-5 text-center">{request.can_review ? <div className="flex items-center justify-center gap-2">

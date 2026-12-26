@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { CalendarCheck, Trash2 } from 'lucide-react';
 import CatalogSelect from '../../ui/CatalogSelect';
 import { useConfirm } from '../../ui/ConfirmDialog';
 import type { ServerLeaveType } from '../../../services/api-catalogs';
 import {
   PREFERRED_SHIFTS_KEY,
+  derivePreferredShiftKey,
+  type EntitlementPeriod,
   entitlementLabel,
   entitlementStatus,
   entitlementUnit,
@@ -23,6 +26,9 @@ interface AnnualEntitlementsProps {
 
 export default function AnnualEntitlements({ entitlements, setEntitlements, leaveTypes }: AnnualEntitlementsProps) {
   const [confirm, confirmDialog] = useConfirm();
+  const [preferredName, setPreferredName] = useState('');
+  const [preferredPeriod, setPreferredPeriod] = useState<EntitlementPeriod>('monthly');
+  const [preferredError, setPreferredError] = useState('');
   const entries = Object.entries(entitlements)
     .sort(([a], [b]) => entitlementLabel(a, leaveTypes).localeCompare(entitlementLabel(b, leaveTypes)));
 
@@ -110,6 +116,29 @@ export default function AnnualEntitlements({ entitlements, setEntitlements, leav
           placeholder="Select a leave type..."
           emptyLabel={leaveTypes.length ? 'All entitlements added' : 'Create leave types in Rostering settings first'}
         />
+      </div>
+      <div className="space-y-2 border-t border-slate-100 pt-4">
+        <p className="text-xs font-bold text-slate-700">Add preferred shift credits</p>
+        <p className="text-xs text-slate-500">Choose a period and optionally name the credit balance, for example Night.</p>
+        <div className="flex flex-wrap gap-2">
+          <label className="text-xs font-semibold text-slate-600">Period
+            <select value={preferredPeriod} onChange={event => setPreferredPeriod(event.target.value as EntitlementPeriod)} className="ml-2 rounded-lg border border-slate-200 px-3 py-2">
+              <option value="monthly">Monthly</option><option value="yearly">Yearly</option>
+            </select>
+          </label>
+          <label className="text-xs font-semibold text-slate-600">Name (optional)
+            <input value={preferredName} onChange={event => setPreferredName(event.target.value)} className="ml-2 rounded-lg border border-slate-200 px-3 py-2" />
+          </label>
+          <button type="button" onClick={() => {
+            const key = derivePreferredShiftKey(preferredName, preferredPeriod);
+            if (!key) { setPreferredError('Use a name starting with a letter and containing only letters, numbers, spaces, or hyphens.'); return; }
+            if (entitlements[key] !== undefined) { setPreferredError('This preferred shift balance is already on the contract.'); return; }
+            setEntitlements({ ...entitlements, [key]: 0 });
+            setPreferredName('');
+            setPreferredError('');
+          }} className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-bold text-white">Add credits</button>
+        </div>
+        {preferredError && <p role="alert" className="text-xs text-red-700">{preferredError}</p>}
       </div>
     </div>
   );

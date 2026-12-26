@@ -29,24 +29,22 @@ import {
   ExternalLink,
   AlertTriangle,
   Trash2,
+  Heart,
 } from 'lucide-react';
 import CatalogSelect from '../ui/CatalogSelect';
 import { useConfirm } from '../ui/ConfirmDialog';
 import type { StaffMember } from './types';
 import { canDeleteStaffRequest, createStaffRequest, deleteStaffRequest, getStaffRequests, getRequestCatalogs, reviewStaffRequest, staffRequestStage, type EntitlementDeduction, type StaffRequest } from '../../services/api-staff-requests';
 import { inclusiveCalendarDays, lastLeaveDate } from '../../lib/leaveEntitlements';
+import { isTimeOffRequest, staffRequestTitle, swapDecisionMessage, swapRosterOutcome, withApprovedTimeOff, type PreferredShiftRange } from '../../lib/shiftRequests';
 import { ApiError, readAuthSession } from '../../services/api-core';
 import { getAllRosterings, mergeEmployeeRosterings, getUpcomingEmployeeShifts, type ServerEmployeeRosteringByDate, type ServerRosteringRow } from '../../services/api-rosterings';
 import { AppStoreContext } from '../../context/AppStoreContext';
-import { getCatalogShifts, getPoolDemand, getPools, getStaff } from '../../lib/api';
+import { getCatalogShifts, getPools, getStaff } from '../../lib/api';
+import ShiftPreferences, { type ShiftOption } from './ShiftPreferences';
+import ShiftSwap, { type Colleague, type SwapPayload, type UpcomingShift } from './ShiftSwap';
 
 type RosterLabels = { shifts: Record<string, { name: string; time: string }>; pools: Record<string, string> };
-type UpcomingShift = { id: string; date: string; shift: string; pool?: string; label: string; time: string };
-
-const REQUEST_CATEGORY_OPTIONS = [
-  { value: 'leave', label: 'Leave (Time-Off)' },
-  { value: 'shift', label: 'Shift Off / Duty Modification' },
-];
 
 interface UserProfile {
   name: string;
@@ -79,15 +77,8 @@ interface LeaveRequest {
   approvalStage?: string;
   leaveTypeKey?: string;
   entitlementDeduction?: EntitlementDeduction | null;
-}
-
-interface Colleague {
-  id: string;
-  name: string;
-  department: string;
-  role: string;
-  avatarUrl: string;
-  pools: string[];
+  swapOutcome?: string;
+  source: StaffRequest;
 }
 
 interface DashboardPendingRequest {
@@ -102,44 +93,24 @@ interface DashboardPendingRequest {
   entitlementDeduction?: EntitlementDeduction | null;
 }
 
-const CALENDAR_SHIFTS_MAY_2024 = [
-  { day: 1, label: 'OR Shift (08:00)', type: 'or-shift' },
-  { day: 3, label: 'Consultation', type: 'consultation' },
-  { day: 6, label: 'OR Shift (08:00)', type: 'or-shift', selected: true },
-  { day: 8, label: 'Admin Half-Day', type: 'admin' },
-];
-
-const INITIAL_DASHBOARD_REQUESTS: DashboardPendingRequest[] = [
-  { id: 'dash-req-1', title: 'ANNUAL LEAVE', subtitle: 'May 20 - May 25, 2024', badgeText: 'Under Review', badgeType: 'review', progress: { current: 2, total: 3 } },
-  { id: 'dash-req-2', title: 'PROFILE UPDATE', subtitle: 'Address & Contact change', badgeText: 'Approved', badgeType: 'approved', details: 'Completed on May 02, 2024' },
-  { id: 'dash-req-3', title: 'SHIFT SWAP', subtitle: 'With Dr. Helen Smith (May 15)', badgeText: 'Draft', badgeType: 'draft' },
-];
-
-const INITIAL_REQUESTS: LeaveRequest[] = [
-  { id: 'req-1', staffName: 'Dr. Julian Vane', staffCategory: 'Senior Surgeon', department: 'Emergency Medicine', avatarUrl: '', category: 'leave', type: 'Vacation', startDate: '2024-10-12', endDate: '2024-10-15', notes: 'Attending annual surgical conference and wellness break.', status: 'Urgent Review', dateSubmitted: '2024-05-18' },
-  { id: 'req-2', staffName: 'Sarah Chen, RN', staffCategory: 'Pediatric Nurse', department: 'Pediatrics', avatarUrl: '', category: 'shift', type: 'Shift Swap', startDate: '2024-10-14', endDate: '2024-10-14', notes: 'Swapping Night Shift with M. Rodriguez due to family obligation.', status: 'Pending', dateSubmitted: '2024-05-19', targetColleague: 'Marcus Rodriguez', originalShift: 'Night Shift', targetShift: 'Day Shift' },
-  { id: 'req-3', staffName: 'David Okoro', staffCategory: 'Lab Director', department: 'Pathology Lab', avatarUrl: '', category: 'leave', type: 'Profile Update', startDate: '2024-05-20', endDate: '2024-05-20', notes: 'Applying new ACR Accreditation credentials update.', status: 'Under Review', dateSubmitted: '2024-05-15' },
-  { id: 'req-4', staffName: 'Marcus Rodriguez', staffCategory: 'Resident Physician', department: 'Pediatrics', avatarUrl: '', category: 'leave', type: 'CME Request', startDate: '2024-11-02', endDate: '2024-11-04', notes: 'Attending the regional Conference on Pediatric Trauma Care.', status: 'Pending', dateSubmitted: '2024-05-20' },
-  { id: 'req-5', staffName: 'Dr. Helen Smith', staffCategory: 'Chief Resident', department: 'Surgical Dept.', avatarUrl: '', category: 'shift', type: 'Shift Swap', startDate: '2024-05-15', endDate: '2024-05-15', notes: 'Requesting swap.', status: 'Draft', dateSubmitted: '2024-05-10' },
-];
-
 interface StaffRequestCenterProps {
   member: StaffMember;
   onRequestsChanged?: () => void;
   view?: 'all' | 'overview' | 'requests';
 }
 
-type SubTab = 'dashboard' | 'leave' | 'shift-swap';
+type SubTab = 'dashboard' | 'leave' | 'shift-swap' | 'preferences';
 
 function formatEntitlementSuccess(request: StaffRequest): string {
   const deduction = request.metadata?.entitlement_deduction as EntitlementDeduction | undefined;
-  if (!deduction) return 'Leave request approved.';
+  const kind = request.request_category === 'LEAVE' ? 'Leave' : 'Shift request';
+  if (!deduction) return `${kind} approved.`;
   if (deduction.applied) {
-    return `Leave approved: ${deduction.days} ${deduction.days === 1 ? 'day' : 'days'} deducted from ${deduction.key}. Balance: ${deduction.before} → ${deduction.after}.`;
+    return `${kind} approved: ${deduction.days} ${deduction.days === 1 ? 'day' : 'days'} deducted from ${deduction.key}. Balance: ${deduction.before} → ${deduction.after}.`;
   }
   return 'reason' in deduction
-    ? `Leave approved. No entitlement deduction applied (${deduction.reason}).`
-    : 'Leave approved.';
+    ? `${kind} approved. No entitlement deduction applied (${deduction.reason}).`
+    : `${kind} approved.`;
 }
 
 export default function StaffRequestCenter({ member, onRequestsChanged, view = 'all' }: StaffRequestCenterProps) {
@@ -152,19 +123,35 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
   const [colleagues, setColleagues] = useState<Colleague[]>([]);
   const [rosterLoading, setRosterLoading] = useState(true);
   const [rosterError, setRosterError] = useState('');
+  const [activeShifts, setActiveShifts] = useState<ShiftOption[]>([]);
+  const [balances, setBalances] = useState<Record<string, number> | null>(member.availableEntitlements ?? null);
+  const [rosterRefresh, setRosterRefresh] = useState(0);
+  const staffId = member.employeeId.replace(/^#/, '');
   useEffect(() => {
-    let cancelled = false;
     setRoster({});
     setRosterRows([]);
     setRosterLabels({ shifts: {}, pools: {} });
     setColleagues([]);
+    setActiveShifts([]);
+    setBalances(member.availableEntitlements ?? null);
     setRosterLoading(true);
     setRosterError('');
-    Promise.all([getAllRosterings({ orgId: organizationId }), getCatalogShifts({ orgId: organizationId }).catch(() => []), getPools({ orgId: organizationId }).catch(() => []), getStaff({ orgId: organizationId })]).then(([rows, shifts, pools, staff]) => {
+  }, [organizationId, member.employeeId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let shiftError = '';
+    Promise.all([getAllRosterings({ orgId: organizationId }), getCatalogShifts({ orgId: organizationId }).catch(error => { shiftError = `Unable to load shifts: ${error.message}`; return []; }), getPools({ orgId: organizationId }).catch(() => []), getStaff({ orgId: organizationId })]).then(([rows, shifts, pools, staff]) => {
       if (cancelled) return;
+      setRosterError(shiftError);
       setRosterRows(rows);
       setRoster(mergeEmployeeRosterings(rows, member.employeeId));
-      setColleagues(staff.filter(person => person.staff_id !== member.employeeId.replace(/^#/, '')).map(person => ({ id: person.staff_id, name: person.name, department: person.department || '', role: person.designation || '', avatarUrl: person.profile_picture || '', pools: Array.isArray(person.pool_assignments) ? person.pool_assignments.map((assignment: any) => String(assignment?.pool_id ?? assignment)).filter(Boolean) : [] })));
+      setColleagues(staff.filter(person => person.staff_id !== staffId).map(person => ({ id: person.staff_id, name: person.name, department: person.department || '', role: person.designation || '', avatarUrl: person.profile_picture || '' })));
+      setBalances(staff.find(person => person.staff_id === staffId)?.availableEntitlements ?? null);
+      setActiveShifts(shifts
+        .filter(shift => shift.alias && !['O', 'V'].includes(shift.alias) && String(shift.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE')
+        .map(shift => ({ alias: shift.alias!, name: shift.name, start: shift.start_time, end: shift.end_time }))
+        .sort((first, second) => first.start.localeCompare(second.start)));
       setRosterLabels({
         shifts: Object.fromEntries(shifts.filter(shift => shift.alias).map(shift => [shift.alias!, { name: shift.name, time: `${shift.start_time} - ${shift.end_time}` }])),
         pools: Object.fromEntries(pools.map(pool => [pool.pool_id, pool.pool_name])),
@@ -172,7 +159,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     }).catch(error => { if (!cancelled) setRosterError(error.message); })
       .finally(() => { if (!cancelled) setRosterLoading(false); });
     return () => { cancelled = true; };
-  }, [organizationId, member.employeeId]);
+  }, [organizationId, member.employeeId, rosterRefresh]);
 
   const user: UserProfile = {
     name: member.name,
@@ -186,7 +173,6 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
   const [successMessage, setSuccessMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [requestsRefresh, setRequestsRefresh] = useState(0);
-  const [resumeColleagueId, setResumeColleagueId] = useState<string | null>(null);
 
   const mapRequest = (request: StaffRequest): LeaveRequest => {
     const swapMeta = request.metadata && request.metadata.swap ? request.metadata : null;
@@ -194,7 +180,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
       id: String(request.id), staffId: request.staff_id, staffName: request.staff_name || member.name,
       staffCategory: request.staff_designation || member.title, department: request.staff_department || '', avatarUrl: '',
       category: request.request_category === 'LEAVE' ? 'leave' : 'shift',
-      type: swapMeta ? 'Shift Swap' : request.leave_type_name || (request.shift === 'O' ? 'Shift Off' : request.shift || 'Shift'),
+      type: staffRequestTitle(request),
       startDate: request.start_date, endDate: request.end_date, notes: request.reason || '',
       status: request.status === 'APPROVED' ? 'Approved' : request.status === 'REJECTED' ? 'Rejected' : 'Pending',
       dateSubmitted: request.created_at.slice(0, 10), canReview: request.can_review,
@@ -204,6 +190,8 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
       originalShift: swapMeta ? swapMeta.own_shift : undefined,
       targetShift: swapMeta ? swapMeta.preferred_shift : undefined,
       entitlementDeduction: request.metadata?.entitlement_deduction ?? null,
+      swapOutcome: request.status === 'APPROVED' ? swapRosterOutcome(request) : '',
+      source: request,
     };
   };
 
@@ -216,7 +204,6 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     let cancelled = false;
     setRequestError('');
     const ownProfile = member.email.toLowerCase() === readAuthSession().user?.email.toLowerCase();
-    const staffId = member.employeeId.replace(/^#/, '');
     getStaffRequests(view === 'all' && ownProfile ? undefined : staffId).then(rows => {
       if (!cancelled) setRequests((view === 'all' ? rows : rows.filter(row => row.staff_id === staffId)).map(mapRequest));
     }).catch(error => { if (!cancelled) setRequestError(error.message); })
@@ -225,12 +212,17 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
   }, [member.employeeId, member.email, requestsRefresh, view]);
 
   useEffect(() => {
-    const refresh = () => setRequestsRefresh(previous => previous + 1);
-    const timer = window.setInterval(refresh, 15000);
+    const refreshRequests = () => setRequestsRefresh(previous => previous + 1);
+    const refreshRoster = () => setRosterRefresh(previous => previous + 1);
+    const refresh = () => { refreshRequests(); refreshRoster(); };
+    const timer = window.setInterval(refreshRequests, 15000);
+    // The roster changes some time after a request is approved, once the server has re-run it.
+    const rosterTimer = window.setInterval(refreshRoster, 60000);
     window.addEventListener('focus', refresh);
     window.addEventListener('staff-requests-changed', refresh);
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(rosterTimer);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('staff-requests-changed', refresh);
     };
@@ -243,17 +235,9 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     entitlementDeduction: request.entitlementDeduction,
   }));
 
-  const effectiveRoster = { ...roster };
-  for (const request of [...requests].reverse()) {
-    if (request.staffId !== member.employeeId.replace(/^#/, '') || request.status !== 'Approved') continue;
-    const current = new Date(`${request.startDate}T00:00:00Z`);
-    const end = new Date(`${request.endDate}T00:00:00Z`);
-    while (current <= end) {
-      const date = current.toISOString().slice(0, 10);
-      effectiveRoster[date] = { shift: request.targetShift || (request.category === 'leave' ? 'V' : request.type === 'Shift Off' ? 'O' : request.type), pool: roster[date]?.pool };
-      current.setUTCDate(current.getUTCDate() + 1);
-    }
-  }
+  const ownRequests = useMemo(() => requests.filter(request => request.staffId === staffId).map(request => request.source), [requests, staffId]);
+  const activeShiftAliases = useMemo(() => new Set(activeShifts.map(shift => shift.alias)), [activeShifts]);
+  const pendingSwapDates = new Set(ownRequests.filter(request => request.metadata?.swap && request.status === 'PENDING').map(request => request.start_date));
 
   const toUpcomingShifts = (assignments: ServerEmployeeRosteringByDate): UpcomingShift[] => {
     const today = new Date();
@@ -265,7 +249,10 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     }));
   };
 
-  // Each colleague's roster assignments by date, used to match the swap day's preferred shift.
+  // Approved time off is removed, and only shifts that are still active can be swapped.
+  const upcomingShifts = toUpcomingShifts(withApprovedTimeOff(roster, ownRequests)).filter(shift => activeShiftAliases.has(shift.shift));
+
+  // Each colleague's roster assignments by date, used to find shifts to swap with.
   const colleagueRosters = useMemo(() => {
     const map: Record<string, ServerEmployeeRosteringByDate> = {};
     for (const colleague of colleagues) {
@@ -275,30 +262,35 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
   }, [colleagues, rosterRows]);
 
   const handleSubmitLeaveRequest = async (newReq: Partial<LeaveRequest>) => {
-    if (newReq.status === 'Draft' || newReq.targetColleague) throw new Error('Use a leave or shift-off request for supervisor review. Shift swaps require a separate workflow.');
-    const leaveCatalog = newReq.category === 'leave'
-      ? await getRequestCatalogs()
-      : null;
     const leaveTypeKey = newReq.leaveTypeKey
-      || leaveCatalog?.leaveTypes.find(option => option.name === newReq.type)?.entitlement_key;
+      || (await getRequestCatalogs()).leaveTypes.find(option => option.name === newReq.type)?.entitlement_key;
     const saved = await createStaffRequest({
-      staff_id: member.employeeId.replace(/^#/, ''), request_category: newReq.category === 'shift' ? 'SHIFT' : 'LEAVE',
-      leave_type_key: newReq.category === 'shift' ? undefined : leaveTypeKey ?? undefined,
-      shift: newReq.category === 'shift' ? newReq.type : undefined,
+      staff_id: staffId, request_category: 'LEAVE', leave_type_key: leaveTypeKey ?? undefined,
       start_date: newReq.startDate || '', end_date: newReq.endDate || '', reason: newReq.notes || '',
     });
     setRequests(previous => [mapRequest(saved), ...previous]);
-    setSuccessMessage(newReq.category === 'shift' ? 'Shift request has been sent to your manager.' : 'Leave request has been sent to your manager.');
+    setSuccessMessage('Leave request has been sent to your manager.');
     onRequestsChanged?.();
   };
 
-  const handleSelectSwapDraft = () => {
-    setResumeColleagueId('col-3');
-    setSubTab('shift-swap');
+  const handleSubmitPreference = async (range: PreferredShiftRange, reason: string) => {
+    const saved = await createStaffRequest({
+      staff_id: staffId,
+      request_category: 'SHIFT',
+      shift: range.shift,
+      entitlement_key: range.entitlement_key,
+      start_date: range.start_date,
+      end_date: range.end_date,
+      reason,
+    });
+    setRequests(previous => [mapRequest(saved), ...previous.filter(request => request.id !== saved.id)]);
+    onRequestsChanged?.();
+    return saved;
   };
 
-  const handleSubmitSwapRequest = async (payload: { ownShiftAlias: string; ownDate: string; preferredShift: string; colleagueStaffId: string; justification: string }) => {    const saved = await createStaffRequest({
-      staff_id: member.employeeId.replace(/^#/, ''),
+  const handleSubmitSwapRequest = async (payload: SwapPayload) => {
+    const saved = await createStaffRequest({
+      staff_id: staffId,
       request_category: 'SHIFT',
       shift: payload.ownShiftAlias,
       start_date: payload.ownDate,
@@ -309,14 +301,14 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     setRequests(previous => [mapRequest(saved), ...previous]);
     setSuccessMessage('Shift swap request has been sent to your supervisor. After their approval, it will go to the hospital admin for final approval.');
     onRequestsChanged?.();
+    setSubTab('dashboard');
+    window.scrollTo({ top: 0 });
   };
 
   const handleUpdateStatus = async (requestId: string, nextStatus: RequestStatus) => {
     const saved = await reviewStaffRequest(requestId, nextStatus === 'Approved' ? 'APPROVED' : 'REJECTED');
     setRequests(previous => previous.map(request => request.id === requestId ? mapRequest(saved) : request));
-    if (saved.metadata?.swap) setSuccessMessage(saved.status === 'APPROVED'
-      ? 'Shift swap approved. Rostering for the affected pools has been queued.'
-      : saved.status === 'PENDING' ? 'Shift swap forwarded to hospital admin for final approval.' : 'Shift swap rejected.');
+    if (saved.metadata?.swap) setSuccessMessage(swapDecisionMessage(saved));
     if (!saved.metadata?.swap && saved.status === 'APPROVED') {
       setSuccessMessage(formatEntitlementSuccess(saved));
     }
@@ -339,6 +331,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
     if (view === 'requests') return;
     if (tabId === 'leave-preferences') setSubTab('leave');
     else if (tabId === 'shift-swap') setSubTab('shift-swap');
+    else if (tabId === 'preferences') setSubTab('preferences');
     else if (tabId === 'dashboard') setSubTab('dashboard');
   };
 
@@ -363,16 +356,17 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
           <div>
             <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 mb-2">{view === 'requests' ? 'My Request' : view === 'overview' ? 'Request Center' : 'Staff Request Center'}</h2>
             <p className="text-slate-600 max-w-2xl text-sm leading-relaxed">
-              {view === 'requests' ? 'View your personal request overview and track approval status.' : 'Manage your schedule, leave requests and shift swaps.'}
+              {view === 'requests' ? 'View your personal request overview and track approval status.' : 'Manage your schedule, leave requests, shift swaps and preferred shifts.'}
             </p>
           </div>
         </div>
 
-        {view !== 'requests' && <div className="bg-slate-100 p-1.5 rounded-2xl h-auto w-full max-w-xl grid grid-cols-3 sm:flex gap-1">
+        {view !== 'requests' && <div className="bg-slate-100 p-1.5 rounded-2xl h-auto w-full max-w-2xl grid grid-cols-2 sm:flex gap-1">
           {[
             { id: 'dashboard', label: 'Overview', icon: Activity },
             { id: 'leave', label: 'Leave', icon: CalendarDays },
             { id: 'shift-swap', label: 'Shift Swap', icon: ArrowRightLeft },
+            { id: 'preferences', label: 'Set Preference', icon: Heart },
           ].map(t => (
             <button
               key={t.id}
@@ -391,13 +385,14 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
       {subTab === 'dashboard' && (
         <DashboardView
           key={member.employeeId}
-          roster={effectiveRoster}
+          roster={roster}
+          ownRequests={ownRequests}
           rosterLoading={rosterLoading}
           rosterLabels={rosterLabels}
           user={user}
           pendingRequests={dashboardRequests}
           onNavigateToTab={navigateTo}
-          onSelectSwapDraft={handleSelectSwapDraft}
+          onSelectSwapDraft={() => setSubTab('shift-swap')}
           onSubmitLeaveRequest={handleSubmitLeaveRequest}
           requests={requests}
           onUpdateRequestStatus={handleUpdateStatus}
@@ -408,25 +403,39 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
 
       {subTab === 'leave' && (
         <AvailabilityLeaveView
-          requestHistory={requests.filter(request => request.staffName === member.name)}
-          pools={member.pools}
-          availableEntitlements={member.availableEntitlements}
+          requestHistory={requests.filter(request => request.staffId === staffId)}
+          availableEntitlements={balances}
           onSubmitLeaveRequest={handleSubmitLeaveRequest}
           onNavigateToTab={navigateTo}
         />
       )}
 
       {subTab === 'shift-swap' && (
-        <ShiftSwapWizardView
+        <ShiftSwap
           key={member.employeeId}
-          member={member}
-          upcomingShifts={toUpcomingShifts(effectiveRoster)}
+          upcomingShifts={upcomingShifts.filter(shift => !pendingSwapDates.has(shift.date))}
+          pendingSwapCount={upcomingShifts.filter(shift => pendingSwapDates.has(shift.date)).length}
           colleagues={colleagues}
           colleagueRosters={colleagueRosters}
+          activeShiftAliases={activeShiftAliases}
           shiftLabels={rosterLabels.shifts}
-          preSelectedColleagueId={resumeColleagueId}
+          poolLabels={rosterLabels.pools}
+          loading={rosterLoading}
+          draftKey={`op.swapDraft.${readAuthSession().user?.id ?? 'anonymous'}.${staffId}`}
           onSubmitSwap={handleSubmitSwapRequest}
-          onNavigateToTab={navigateTo}
+        />
+      )}
+
+      {subTab === 'preferences' && (
+        <ShiftPreferences
+          key={member.employeeId}
+          shifts={activeShifts}
+          pools={member.pools}
+          roster={roster}
+          requests={ownRequests}
+          balances={balances}
+          loading={rosterLoading || loading}
+          onSubmitRange={handleSubmitPreference}
         />
       )}
     </div>
@@ -439,6 +448,7 @@ export default function StaffRequestCenter({ member, onRequestsChanged, view = '
 interface DashboardViewProps {
   view: 'all' | 'overview' | 'requests';
   roster: ServerEmployeeRosteringByDate;
+  ownRequests: StaffRequest[];
   rosterLoading: boolean;
   rosterLabels: RosterLabels;
   user: UserProfile;
@@ -451,7 +461,7 @@ interface DashboardViewProps {
   onDeleteRequest: (id: string) => Promise<void>;
 }
 
-function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingRequests, onNavigateToTab, onSelectSwapDraft, onSubmitLeaveRequest, requests, onUpdateRequestStatus, onDeleteRequest, view }: DashboardViewProps) {
+function DashboardView({ roster, ownRequests, rosterLoading, rosterLabels, user, pendingRequests, onNavigateToTab, onSelectSwapDraft, onSubmitLeaveRequest, requests, onUpdateRequestStatus, onDeleteRequest, view }: DashboardViewProps) {
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -466,16 +476,24 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<'All' | 'leave' | 'shift'>('All');
   const [showRosterModal, setShowRosterModal] = useState(false);
   const [bannerAlert, setBannerAlert] = useState('');
+  const [reviewError, setReviewError] = useState('');
   const [selectedFloatSurgeon, setSelectedFloatSurgeon] = useState<string | null>(null);
 
   const [calendarMonth, setCalendarMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const monthLabel = calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const getShiftForDay = (dayNum: number) => {
     const date = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-    const request = requests.find(item => item.staffName === user.name && item.status === 'Approved' && item.startDate <= date && item.endDate >= date);
-    if (request) return { label: request.type, type: 'request' };
+    const approved = ownRequests.filter(item => item.status === 'APPROVED' && item.start_date <= date && item.end_date >= date);
+    const timeOff = approved.find(isTimeOffRequest);
+    if (timeOff) return { label: staffRequestTitle(timeOff), type: 'request' };
     const assignment = roster[date];
-    return assignment?.shift ? { label: assignment.shift === 'O' ? 'Off' : assignment.shift === 'V' ? 'Leave' : rosterLabels.shifts[assignment.shift]?.name || assignment.shift, time: rosterLabels.shifts[assignment.shift]?.time, type: 'roster', pool: assignment.pool ? rosterLabels.pools[assignment.pool] || assignment.pool : undefined } : null;
+    // The roster is what counts; an approved preference is only shown while the roster doesn't include it yet.
+    const preference = approved.find(item => !item.metadata?.swap);
+    const swap = approved.find(item => item.metadata?.swap);
+    const shiftName = (alias?: string | null) => (alias ? rosterLabels.shifts[alias]?.name || alias : '');
+    const note = preference && preference.shift !== assignment?.shift ? `Preferred: ${shiftName(preference.shift)}` : undefined;
+    if (!assignment?.shift && (preference || swap)) return { label: note ?? `Swap: ${shiftName(swap?.metadata?.preferred_shift)}`, type: 'request' };
+    return assignment?.shift ? { note, label: assignment.shift === 'O' ? 'Off' : assignment.shift === 'V' ? 'Leave' : rosterLabels.shifts[assignment.shift]?.name || assignment.shift, time: rosterLabels.shifts[assignment.shift]?.time, type: 'roster', pool: assignment.pool ? rosterLabels.pools[assignment.pool] || assignment.pool : undefined } : null;
   };
   const firstDayOffset = (calendarMonth.getDay() + 6) % 7;
   const previousMonthDays = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 0).getDate();
@@ -505,11 +523,13 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const handleAction = async (id: string, status: RequestStatus, name: string) => {
     setReviewingId(id);
+    setReviewError('');
+    setBannerAlert('');
     try {
       await onUpdateRequestStatus(id, status);
       setBannerAlert(`Review saved for ${name}. See the request's current approval stage.`);
     } catch (error) {
-      setBannerAlert(error instanceof Error ? error.message : 'Unable to save decision.');
+      setReviewError(error instanceof Error ? error.message : 'Unable to save decision.');
     } finally {
       setReviewingId(null);
     }
@@ -590,7 +610,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                         {shift && (
                           <div className="mt-2 hidden sm:block">
                             {shift.type === 'request' && <div className="mt-1 p-2 rounded-lg bg-teal-50 text-teal-700 border border-teal-100 text-[10px] font-bold leading-snug break-words">{shift.label}</div>}
-                            {shift.type === 'roster' && <div className="mt-1 p-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-100 text-[10px] font-bold leading-snug break-words">{shift.label}{shift.time && <div className="mt-1 font-medium">{shift.time}</div>}{shift.pool && <div className="mt-1 font-medium">{shift.pool}</div>}</div>}
+                            {shift.type === 'roster' && <div className="mt-1 p-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-100 text-[10px] font-bold leading-snug break-words">{shift.label}{shift.time && <div className="mt-1 font-medium">{shift.time}</div>}{shift.pool && <div className="mt-1 font-medium">{shift.pool}</div>}{shift.note && <div className="mt-1 font-medium text-teal-700">{shift.note}</div>}</div>}
                             {shift.type === 'or-shift' && (
                               <div className={`mt-1 p-2 rounded-lg text-[10px] font-extrabold tracking-tight leading-snug ${
                                 isSelected ? 'bg-white/20 text-white border border-white/10' : 'bg-blue-50 text-blue-700 border border-blue-100'
@@ -620,7 +640,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
               <p className="mt-1 text-sm font-bold text-slate-900">{new Date(`${selectedDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
               {selectedShift ? <div className={`mt-2 rounded-lg border p-2.5 text-xs font-bold ${selectedShift.type === 'request' ? 'bg-teal-50 text-teal-700 border-teal-100' : 'bg-blue-50 text-blue-700 border-blue-100'}`}>
                 <p>{selectedShift.label}</p>
-                {(selectedShift.time || selectedShift.pool) && <p className="mt-0.5 font-medium">{[selectedShift.time, selectedShift.pool].filter(Boolean).join(' · ')}</p>}
+                {(selectedShift.time || selectedShift.pool || selectedShift.note) && <p className="mt-0.5 font-medium">{[selectedShift.time, selectedShift.pool, selectedShift.note].filter(Boolean).join(' · ')}</p>}
               </div> : <p className="mt-1 text-xs font-semibold text-slate-400">No assignment</p>}
             </div>
           </section>
@@ -639,6 +659,13 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
               </div>
               <h4 className="text-base font-bold text-slate-900 mb-1 group-hover:text-purple-700 transition-colors">Request Shift Swap</h4>
               <p className="text-slate-500 text-xs leading-relaxed">Coordinate shift exchanges with qualified departmental colleagues.</p>
+            </button>
+            <button onClick={() => onNavigateToTab('preferences')} className="group text-left bg-white rounded-2xl border border-slate-100 p-6 shadow-sm hover:shadow-md hover:border-slate-300 transition-soft cursor-pointer">
+              <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mb-4 transition-soft group-hover:scale-110">
+                <Heart size={20} />
+              </div>
+              <h4 className="text-base font-bold text-slate-900 mb-1 group-hover:text-teal-700 transition-colors">Set Preference</h4>
+              <p className="text-slate-500 text-xs leading-relaxed">Choose the shifts you would like to work on specific days.</p>
             </button>
           </div>
 
@@ -684,7 +711,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
               <div className="hidden md:flex bg-slate-100 p-1 rounded-xl border border-slate-200/50">
                 <button onClick={() => setActiveCategoryFilter('All')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-soft ${activeCategoryFilter === 'All' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>All</button>
                 <button onClick={() => setActiveCategoryFilter('leave')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-soft ${activeCategoryFilter === 'leave' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>Leaves</button>
-                <button onClick={() => setActiveCategoryFilter('shift')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-soft ${activeCategoryFilter === 'shift' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>Swaps</button>
+                <button onClick={() => setActiveCategoryFilter('shift')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-soft ${activeCategoryFilter === 'shift' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>Shifts</button>
               </div>
             </div>
             <button onClick={() => alert('Approval logs exported successfully.')} className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-6 py-2 rounded-xl transition-soft w-full sm:w-auto">
@@ -692,6 +719,7 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
             </button>
           </div>
 
+          {reviewError && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 p-4 text-xs font-bold text-red-700">{reviewError}</p>}
           {bannerAlert && (
             <div className="bg-emerald-50 border border-emerald-100 text-emerald-800 p-4 rounded-xl text-xs font-bold animate-pulse text-center">{bannerAlert}</div>
           )}
@@ -731,6 +759,8 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
                       <td className="block md:table-cell md:p-4 text-left">
                         <p className="text-xs font-bold text-slate-800">{req.startDate === req.endDate ? req.startDate : `${req.startDate} — ${req.endDate}`}</p>
                         <p className="text-[10px] text-slate-500 max-w-[200px] truncate" title={req.notes}>{req.notes}</p>
+                        {req.targetColleague && <p className="mt-1 text-[10px] font-semibold text-slate-600">With {req.targetColleague}: {rosterLabels.shifts[req.originalShift || '']?.name || req.originalShift} ? {rosterLabels.shifts[req.targetShift || '']?.name || req.targetShift}</p>}
+                        {req.swapOutcome && <p className="mt-1 text-[10px] font-bold text-emerald-700">{req.swapOutcome}</p>}
                         {req.status === 'Approved' && req.entitlementDeduction?.applied && (
                           <p className="mt-1 text-[10px] font-bold text-emerald-700">
                             {req.entitlementDeduction.days} {req.entitlementDeduction.days === 1 ? 'day' : 'days'} deducted · {req.entitlementDeduction.key}: {req.entitlementDeduction.before} → {req.entitlementDeduction.after}
@@ -1013,16 +1043,14 @@ function DashboardView({ roster, rosterLoading, rosterLabels, user, pendingReque
    ============================================================ */
 interface AvailabilityLeaveProps {
   requestHistory: LeaveRequest[];
-  pools: string[];
   availableEntitlements?: Record<string, number> | null;
   onSubmitLeaveRequest: (req: Partial<LeaveRequest>) => void | Promise<void>;
   onNavigateToTab: (tabId: string) => void;
 }
 
-function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, onSubmitLeaveRequest, onNavigateToTab }: AvailabilityLeaveProps) {
-  const [category, setCategory] = useState<'leave' | 'shift'>('leave');
+function AvailabilityLeaveView({ requestHistory, availableEntitlements, onSubmitLeaveRequest, onNavigateToTab }: AvailabilityLeaveProps) {
   const [requestType, setRequestType] = useState('');
-  const [catalogs, setCatalogs] = useState<{ leaveTypes: Array<{ name: string; entitlement_key?: string | null }>; shifts: Array<{ name: string; alias?: string }> }>({ leaveTypes: [], shifts: [] });
+  const [catalogs, setCatalogs] = useState<{ leaveTypes: Array<{ name: string; entitlement_key?: string | null }> }>({ leaveTypes: [] });
   const [catalogLoading, setCatalogLoading] = useState(true);
   useEffect(() => {
     let cancelled = false;
@@ -1035,39 +1063,7 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
       .finally(() => { if (!cancelled) setCatalogLoading(false); });
     return () => { cancelled = true; };
   }, []);
-  const poolIdsKey = (Array.isArray(pools) ? pools : []).filter(Boolean).join('|');
-  const [poolShiftKeys, setPoolShiftKeys] = useState<Set<string> | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const poolIds = poolIdsKey ? poolIdsKey.split('|') : [];
-    if (poolIds.length === 0) { setPoolShiftKeys(new Set()); return; }
-    Promise.all(poolIds.map(id => getPoolDemand(id).catch(() => null))).then(results => {
-      if (cancelled) return;
-      const keys = new Set<string>();
-      for (const result of results) {
-        for (const row of result?.demand_matrix ?? []) {
-          const name = String(row?.shift ?? '').trim();
-          if (!name) continue;
-          keys.add(name.toUpperCase());
-          keys.add(name.slice(0, 1).toUpperCase());
-        }
-      }
-      setPoolShiftKeys(keys);
-    }).catch(() => { if (!cancelled) setPoolShiftKeys(new Set()); });
-    return () => { cancelled = true; };
-  }, [poolIdsKey]);
-  // When the staff is part of a pool, restrict shift-off request types to that pool's shifts.
-  const allowedShifts = useMemo(() => {
-    if (!poolShiftKeys || !poolIdsKey) return catalogs.shifts;
-    return catalogs.shifts.filter(option => {
-      const name = String(option.name ?? '').trim().toUpperCase();
-      const alias = String(option.alias ?? '').trim().toUpperCase();
-      return poolShiftKeys.has(name) || (!!alias && poolShiftKeys.has(alias));
-    });
-  }, [poolShiftKeys, poolIdsKey, catalogs.shifts]);
-  const requestOptions = category === 'leave'
-    ? catalogs.leaveTypes.map(option => ({ value: option.entitlement_key || option.name, label: option.name }))
-    : [{ value: 'O', label: 'Shift Off' }, ...allowedShifts.filter(option => option.alias !== 'O').map(option => ({ value: option.alias!, label: option.name }))];
+  const requestOptions = catalogs.leaveTypes.map(option => ({ value: option.entitlement_key || option.name, label: option.name }));
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [notes, setNotes] = useState('');
@@ -1076,24 +1072,22 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
   const [showCoverageCheck, setShowCoverageCheck] = useState(false);
   const approvedLeaveDays = requestHistory.filter(request => request.category === 'leave' && request.status === 'Approved').reduce((total, request) => total + Math.round((Date.parse(request.endDate) - Date.parse(request.startDate)) / 86400000) + 1, 0);
   const pendingShifts = requestHistory.filter(request => request.category === 'shift' && request.status === 'Pending').length;
-  const selectedLeaveType = category === 'leave'
-    ? catalogs.leaveTypes.find(option => (option.entitlement_key || option.name) === requestType)
-    : undefined;
+  const selectedLeaveType = catalogs.leaveTypes.find(option => (option.entitlement_key || option.name) === requestType);
   const selectedLeaveKey = selectedLeaveType?.entitlement_key
     || (selectedLeaveType ? undefined : requestType);
   const applicableBalance = selectedLeaveKey && typeof availableEntitlements?.[selectedLeaveKey] === 'number' && Number.isFinite(availableEntitlements[selectedLeaveKey])
     ? availableEntitlements[selectedLeaveKey]
     : null;
   const calendarDayEstimate = inclusiveCalendarDays(startDate, endDate);
-  const remainingLeaveDays = category === 'leave' ? applicableBalance : null;
+  const remainingLeaveDays = applicableBalance;
   const maximumEndDate = lastLeaveDate(startDate, remainingLeaveDays);
   const noLeaveBalance = remainingLeaveDays !== null && remainingLeaveDays < 1;
 
   useEffect(() => {
-    if (category === 'leave' && endDate && ((startDate && endDate < startDate) || (maximumEndDate && endDate > maximumEndDate) || noLeaveBalance)) {
+    if (endDate && ((startDate && endDate < startDate) || (maximumEndDate && endDate > maximumEndDate) || noLeaveBalance)) {
       setEndDate('');
     }
-  }, [category, startDate, endDate, maximumEndDate, noLeaveBalance]);
+  }, [startDate, endDate, maximumEndDate, noLeaveBalance]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1111,7 +1105,7 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
       setSubmitMessage('You have no remaining balance for this leave type.');
       return;
     }
-    if (category === 'leave' && remainingLeaveDays !== null && calendarDayEstimate > remainingLeaveDays) {
+    if (remainingLeaveDays !== null && calendarDayEstimate > remainingLeaveDays) {
       setSubmitMessage(`This leave type has ${remainingLeaveDays} ${remainingLeaveDays === 1 ? 'day' : 'days'} remaining. The selected range exceeds that balance.`);
       return;
     }
@@ -1119,9 +1113,9 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
     setSubmitMessage('Submitting request...');
     try {
       await onSubmitLeaveRequest({
-        category,
-        type: category === 'leave' ? (selectedLeaveType?.name || requestType) : requestType,
-        leaveTypeKey: category === 'leave' ? selectedLeaveKey : undefined,
+        category: 'leave',
+        type: selectedLeaveType?.name || requestType,
+        leaveTypeKey: selectedLeaveKey,
         startDate,
         endDate,
         notes,
@@ -1143,7 +1137,7 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
         <div>
           <h2 className="text-3xl font-extrabold text-slate-950 tracking-tight mb-2">Leave Requests</h2>
           <p className="text-slate-600 max-w-lg text-sm leading-relaxed">
-            Submit leave or shift-off requests for supervisor review.
+            Submit leave requests for supervisor review.
           </p>
         </div>
       </div>
@@ -1154,23 +1148,13 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
               <CalendarIcon size={20} /> New Request
             </h3>
             <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Request Category</label>
-                  <CatalogSelect
-                    value={category}
-                    onChange={(value) => { setCategory(value as 'leave' | 'shift'); setRequestType(value === 'shift' ? 'O' : (catalogs.leaveTypes[0]?.entitlement_key || catalogs.leaveTypes[0]?.name || '')); }}
-                    options={REQUEST_CATEGORY_OPTIONS}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Request Type</label>
-                  <CatalogSelect
-                    value={requestType}
-                    onChange={setRequestType}
-                    options={requestOptions}
-                  />
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Leave Type</label>
+                <CatalogSelect
+                  value={requestType}
+                  onChange={setRequestType}
+                  options={requestOptions}
+                />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <div className="space-y-1.5">
@@ -1186,7 +1170,7 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
                   {maximumEndDate && <p className="px-1 text-xs text-slate-500">Choose up to {remainingLeaveDays} {remainingLeaveDays === 1 ? 'day' : 'days'}, including the start date.</p>}
                 </div>
               </div>
-              {category === 'leave' && (selectedLeaveKey || calendarDayEstimate > 0) && (
+              {(selectedLeaveKey || calendarDayEstimate > 0) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label="Leave request estimate">
                   {selectedLeaveKey && <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-blue-500">Applicable Balance</p>
@@ -1210,7 +1194,7 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
               {submitMessage && (
                 <div className="p-4 rounded-xl bg-orange-50 border border-orange-100 text-orange-800 text-xs font-medium animate-pulse text-center">{submitMessage}</div>
               )}
-              {!catalogLoading && category === 'leave' && !catalogs.leaveTypes.length && <p role="status" className="text-xs text-slate-600">No active leave types. An administrator must configure Settings &gt; Catalogs &gt; Leave Types.</p>}
+              {!catalogLoading && !catalogs.leaveTypes.length && <p role="status" className="text-xs text-slate-600">No active leave types. An administrator must configure Settings &gt; Catalogs &gt; Leave Types.</p>}
               {noLeaveBalance && (
                 <p role="alert" className="text-xs font-bold text-red-700">No remaining balance is available for this leave type.</p>
               )}
@@ -1311,336 +1295,6 @@ function AvailabilityLeaveView({ requestHistory, pools, availableEntitlements, o
             <button onClick={() => setShowCoverageCheck(false)} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs transition-soft">
               Acknowledge Coverage Forecast
             </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ============================================================
-   SHIFT SWAP WIZARD VIEW
-   ============================================================ */
-interface ShiftSwapWizardProps {
-  member: StaffMember;
-  upcomingShifts: UpcomingShift[];
-  colleagues: Colleague[];
-  colleagueRosters: Record<string, ServerEmployeeRosteringByDate>;
-  shiftLabels: Record<string, { name: string; time: string }>;
-  preSelectedColleagueId?: string | null;
-  onSubmitSwap: (payload: { ownShiftAlias: string; ownDate: string; preferredShift: string; colleagueStaffId: string; justification: string }) => void | Promise<void>;
-  onNavigateToTab: (tabId: string) => void;
-}
-
-function ShiftSwapWizardView({ member, upcomingShifts, colleagues, colleagueRosters, shiftLabels, preSelectedColleagueId, onSubmitSwap, onNavigateToTab }: ShiftSwapWizardProps) {
-  const [selectedShiftId, setSelectedShiftId] = useState('');
-  const [showCalendarModal, setShowCalendarModal] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const [preferredShift, setPreferredShift] = useState('');
-  const [poolShiftOptions, setPoolShiftOptions] = useState<Array<{ alias: string; name: string; time: string }>>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedColleagueId, setSelectedColleagueId] = useState<string>(preSelectedColleagueId || '');
-  const [justification, setJustification] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
-  const [successMessage, setSuccessMessage] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const charLimit = 250;
-  const ownShift = upcomingShifts.find(shift => shift.id === selectedShiftId);
-  const ownPool = ownShift?.pool;
-
-  useEffect(() => {
-    if (!upcomingShifts.some(shift => shift.id === selectedShiftId)) setSelectedShiftId(upcomingShifts[0]?.id || '');
-  }, [upcomingShifts, selectedShiftId]);
-
-  // Preferred-shift options = shifts present in the selected shift's pool (fall back to all catalog shifts).
-  const allShiftOptions = useMemo(
-    () => Object.entries(shiftLabels).filter(([alias]) => alias && alias !== 'V' && alias !== 'O').map(([alias, meta]) => ({ alias, name: meta.name, time: meta.time })),
-    [shiftLabels],
-  );
-  useEffect(() => {
-    let cancelled = false;
-    if (!ownPool) { setPoolShiftOptions(allShiftOptions); return; }
-    getPoolDemand(ownPool).then(config => {
-      if (cancelled) return;
-      const nameToAlias = new Map<string, string>();
-      for (const [alias, meta] of Object.entries(shiftLabels)) nameToAlias.set(String(meta.name ?? '').trim().toUpperCase(), alias);
-      const options: Array<{ alias: string; name: string; time: string }> = [];
-      const seen = new Set<string>();
-      for (const row of config?.demand_matrix ?? []) {
-        const name = String((row as any)?.shift ?? '').trim();
-        if (!name) continue;
-        const alias = nameToAlias.get(name.toUpperCase()) ?? name.slice(0, 1).toUpperCase();
-        if (!shiftLabels[alias] || alias === 'V' || alias === 'O' || seen.has(alias)) continue;
-        seen.add(alias);
-        options.push({ alias, name: shiftLabels[alias].name, time: shiftLabels[alias].time });
-      }
-      setPoolShiftOptions(options.length ? options : allShiftOptions);
-    }).catch(() => { if (!cancelled) setPoolShiftOptions(allShiftOptions); });
-    return () => { cancelled = true; };
-  }, [ownPool, shiftLabels, allShiftOptions]);
-
-  // The shift being swapped is never offered as a preferred option.
-  const preferredOptions = useMemo(() => poolShiftOptions.filter(option => option.alias !== ownShift?.shift), [poolShiftOptions, ownShift?.shift]);
-
-  useEffect(() => {
-    if (preferredOptions.some(option => option.alias === preferredShift)) return;
-    setPreferredShift(preferredOptions[0]?.alias || '');
-  }, [preferredOptions, preferredShift]);
-
-  // Show colleagues in the same pool who are assigned the preferred shift on the swap day (not off).
-  const pooledColleagues = useMemo(() => {
-    const query = searchQuery.toLowerCase();
-    const date = ownShift?.date;
-    return colleagues.filter(colleague => {
-      const inPool = ownPool ? colleague.pools.includes(ownPool) : true;
-      const assignment = date ? colleagueRosters[colleague.id]?.[date] : undefined;
-      const alias = assignment?.shift?.trim().toUpperCase();
-      const worksPreferredThatDay = !!preferredShift && alias === preferredShift && (!ownPool || !assignment?.pool || assignment.pool === ownPool);
-      if (!inPool || !worksPreferredThatDay) return false;
-      return colleague.name.toLowerCase().includes(query) || colleague.department.toLowerCase().includes(query) || colleague.role.toLowerCase().includes(query);
-    });
-  }, [colleagues, ownPool, ownShift?.date, preferredShift, colleagueRosters, searchQuery]);
-  const activeColleague = colleagues.find(colleague => colleague.id === selectedColleagueId);
-
-  useEffect(() => {
-    if (pooledColleagues.some(colleague => colleague.id === selectedColleagueId)) return;
-    setSelectedColleagueId(pooledColleagues[0]?.id || '');
-  }, [pooledColleagues, selectedColleagueId]);
-
-  const calendarPrefix = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}`;
-  const calendarDays = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
-  const calendarOffset = (calendarMonth.getDay() + 6) % 7;
-
-  const formatDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-
-  const handleSelectDayShift = (shift: UpcomingShift) => {
-    setSelectedShiftId(shift.id);
-    setShowCalendarModal(false);
-  };
-
-  const handleSubmit = async () => {
-    if (isSubmitting) return;
-    if (!ownShift) { setErrorMessage('Select a shift to swap from your calendar.'); return; }
-    if (!preferredShift) { setErrorMessage('Select a preferred shift for that day.'); return; }
-    if (!activeColleague) { setErrorMessage('Select a colleague from the pool.'); return; }
-    setIsSubmitting(true);
-    setErrorMessage('');
-    try {
-      await onSubmitSwap({
-        ownShiftAlias: ownShift.shift,
-        ownDate: ownShift.date,
-        preferredShift,
-        colleagueStaffId: activeColleague.id,
-        justification: justification || `Requested shift swap with ${activeColleague.name}.`,
-      });
-      setSuccessMessage('Shift swap request sent to your supervisor for review, then hospital admin for final approval.');
-      setJustification('');
-      setTimeout(() => { setSuccessMessage(''); onNavigateToTab('dashboard'); }, 1800);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to submit shift swap.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const preferredLabel = poolShiftOptions.find(option => option.alias === preferredShift);
-
-  return (
-    <div className="space-y-8">
-      <div>
-        <p className="text-blue-800 text-[10px] uppercase font-extrabold tracking-widest flex items-center gap-1.5 mb-1.5">
-          <ArrowRightLeft size={14} /> Swap Protocol
-        </p>
-        <h2 className="text-3xl font-extrabold text-slate-950 tracking-tight mb-2">Shift Swap Request</h2>
-        <p className="text-slate-600 max-w-2xl text-sm leading-relaxed">
-          Pick your shift, preferred shift, and a colleague in the same pool. Your supervisor reviews first, followed by hospital admin final approval.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <span className="w-5 h-5 bg-blue-50 text-blue-700 flex items-center justify-center rounded-lg text-xs font-bold leading-none">1</span>
-              Shift to Swap
-              <span className="ml-auto bg-teal-50 border border-teal-100 text-teal-700 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full">{upcomingShifts.length ? 'Scheduled' : 'No Shifts'}</span>
-            </h3>
-            {ownShift ? (
-              <div className="p-4 rounded-xl border border-blue-600 bg-blue-50/20">
-                <p className="text-[10px] text-slate-400 font-bold uppercase mb-1">Shift selected for swap</p>
-                <h4 className="text-sm font-extrabold text-slate-900 leading-tight">{ownShift.label}</h4>
-                <p className="text-[11px] text-slate-500 mt-1">{formatDate(ownShift.date)}{ownShift.time ? ` • ${ownShift.time}` : ''}</p>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-500">No upcoming working shifts in the saved roster. Nothing to swap yet.</p>
-            )}
-            <button type="button" disabled={!upcomingShifts.length} onClick={() => { if (ownShift) { const [year, month] = ownShift.date.split('-').map(Number); setCalendarMonth(new Date(year, month - 1, 1)); } setShowCalendarModal(true); }}
-              className="w-full inline-flex items-center justify-center gap-2 border border-dashed border-blue-200/70 text-blue-700 hover:bg-blue-50/50 font-bold text-xs py-2.5 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-              <CalendarIcon size={16} /> View All Upcoming
-            </button>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <span className="w-5 h-5 bg-blue-50 text-blue-700 flex items-center justify-center rounded-lg text-xs font-bold leading-none">2</span>
-              Preferred Shift
-            </h3>
-            <p className="text-[11px] text-slate-500 -mt-1">Choose the shift you would prefer on {ownShift ? formatDate(ownShift.date) : 'that day'}.</p>
-            {preferredOptions.length ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {preferredOptions.map(option => (
-                  <button key={option.alias} type="button" onClick={() => setPreferredShift(option.alias)}
-                    className={`p-3 rounded-xl border text-left transition-soft cursor-pointer ${preferredShift === option.alias ? 'border-blue-600 bg-blue-50/20' : 'border-slate-100 bg-white hover:border-slate-200'}`}>
-                    <h4 className="text-xs font-extrabold text-slate-900 leading-tight">{option.name}</h4>
-                    <p className="text-[10px] text-slate-500 mt-0.5">{option.time || option.alias}</p>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-slate-500">No other shifts available for this pool.</p>
-            )}
-          </div>
-        </div>
-
-        <div className="lg:col-span-7 space-y-6">
-          <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <span className="w-5 h-5 bg-blue-50 text-blue-700 flex items-center justify-center rounded-lg text-xs font-bold leading-none">3</span>
-              Colleague
-              <span className="text-[11px] font-medium text-slate-500 normal-case ml-1">{preferredLabel ? `In pool, on ${preferredLabel.name}` : 'Select a preferred shift'}</span>
-            </h3>
-            <div className="relative">
-              <Search size={16} className="text-slate-400 absolute left-3 top-2.5" />
-              <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, department, or role..."
-                className="w-full bg-slate-50 border border-slate-200/60 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded-xl py-2 pl-9 pr-4 text-xs font-medium" />
-            </div>
-            <div className="space-y-3 max-h-[420px] overflow-y-auto">
-              {pooledColleagues.map((col) => {
-                const isSelected = selectedColleagueId === col.id;
-                return (
-                  <div key={col.id} onClick={() => setSelectedColleagueId(col.id)}
-                    className={`p-3 rounded-xl border transition-soft cursor-pointer flex items-center gap-3.5 ${
-                      isSelected ? 'border-blue-600 bg-blue-50/15' : 'border-slate-100 bg-white hover:border-slate-200'
-                    }`}>
-                    <div className="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 text-xs font-bold shrink-0">
-                      {col.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-bold text-slate-900 leading-snug truncate">{col.name}</h4>
-                      <p className="text-[10px] text-slate-500 truncate">{col.department}{col.role ? ` • ${col.role}` : ''}</p>
-                    </div>
-                    {isSelected && (
-                      <div className="w-5 h-5 rounded-full bg-blue-100 text-blue-800 flex items-center justify-center">
-                        <Check size={14} />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {pooledColleagues.length === 0 && <p className="text-center text-xs text-slate-400 py-4">{preferredLabel && ownShift ? `No colleagues on ${preferredLabel.name} for ${formatDate(ownShift.date)}` : 'Select a preferred shift first'}</p>}
-            </div>
-          </div>
-
-          <div className="bg-slate-50 border border-slate-100 p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center"><ArrowRightLeft size={20} /></div>
-              <div className="text-left">
-                <p className="text-[10px] text-slate-400 font-extrabold uppercase">Your Shift</p>
-                <p className="text-xs font-bold text-slate-800">{ownShift ? `${ownShift.date}, ${ownShift.label}` : 'No shift selected'}</p>
-              </div>
-            </div>
-            <div className="text-slate-300 bg-white border border-slate-200/50 p-1.5 rounded-full rotate-90 sm:rotate-0">
-              <ArrowRight size={16} />
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="text-right">
-                <p className="text-[10px] text-slate-400 font-extrabold uppercase">Preferred / Colleague</p>
-                <p className="text-xs font-bold text-slate-800">{preferredLabel ? preferredLabel.name : 'No shift'}{activeColleague ? ` • ${activeColleague.name}` : ''}</p>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 text-xs font-bold shrink-0">
-                {(activeColleague?.name || 'CO').split(' ').map(n => n[0]).join('').slice(0, 2)}
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-100 p-6 md:p-8 shadow-sm space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <span className="w-5 h-5 bg-blue-50 text-blue-700 flex items-center justify-center rounded-lg text-xs font-bold leading-none">4</span>
-              Justification
-            </h3>
-            <div className="relative">
-              <textarea rows={3} maxLength={charLimit} value={justification}
-                onChange={(e) => setJustification(e.target.value)}
-                placeholder="Briefly explain the reason for this swap request (optional)..."
-                className="w-full bg-slate-50 border border-slate-200/60 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 rounded-xl py-3 px-4 text-xs font-medium" />
-              <span className="absolute bottom-3 right-3 text-[10px] font-bold text-slate-400">{justification.length} / {charLimit} characters</span>
-            </div>
-            {errorMessage && <div className="p-3 bg-red-50 border border-red-100 rounded-xl text-red-800 text-xs text-center animate-pulse">{errorMessage}</div>}
-            {successMessage && <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-xl text-emerald-800 text-xs text-center font-bold">{successMessage}</div>}
-            <div className="pt-4 border-t border-slate-50 flex justify-end">
-              <button type="button" onClick={handleSubmit} disabled={isSubmitting || !ownShift || !preferredShift || !activeColleague}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-2.5 rounded-xl text-xs font-bold shadow-md shadow-blue-600/10 cursor-pointer transition-soft text-center disabled:opacity-50 disabled:cursor-not-allowed">
-                {isSubmitting ? 'Sending request...' : 'Send Swap Request'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {showCalendarModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl border border-slate-100 p-6 md:p-8 max-w-2xl w-full shadow-2xl relative animate-scale-up">
-            <button onClick={() => setShowCalendarModal(false)} className="absolute top-4 right-4 p-1 rounded-lg hover:bg-slate-50 text-slate-400 hover:text-slate-600">
-              <X size={20} />
-            </button>
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center"><CalendarIcon size={20} /></div>
-              <div>
-                <h3 className="text-lg font-bold text-slate-950">Select a Shift to Swap</h3>
-                <p className="text-xs text-slate-500">Click a day with an assigned shift.</p>
-              </div>
-              <div className="ml-auto flex items-center gap-3">
-                <button aria-label="Previous month" onClick={() => setCalendarMonth(month => new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="p-1 rounded-lg border border-slate-100 hover:bg-slate-50"><ChevronLeft size={16} className="text-slate-400" /></button>
-                <span className="text-xs font-extrabold text-slate-800 whitespace-nowrap">{calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span>
-                <button aria-label="Next month" onClick={() => setCalendarMonth(month => new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="p-1 rounded-lg border border-slate-100 hover:bg-slate-50"><ChevronRight size={16} className="text-slate-400" /></button>
-              </div>
-            </div>
-            <div className="border border-slate-100 rounded-2xl overflow-hidden">
-              <div className="grid grid-cols-7 border-b border-slate-100 bg-slate-50/50 p-2 text-center text-[10px] font-extrabold text-slate-400">
-                {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map(d => <div key={d}>{d}</div>)}
-              </div>
-              <div className="grid grid-cols-7 text-center p-2 gap-1 bg-white">
-                {Array.from({ length: calendarOffset }, (_, index) => <div key={`pad-${index}`} />)}
-                {Array.from({ length: calendarDays }, (_, index) => {
-                  const day = index + 1;
-                  const date = `${calendarPrefix}-${String(day).padStart(2, '0')}`;
-                  const dayShift = upcomingShifts.find(shift => shift.date === date);
-                  const isSelectedDay = ownShift?.date === date;
-                  return (
-                    <div key={date}
-                      className={`min-h-[72px] p-2 rounded-xl flex flex-col justify-between text-left relative transition-soft ${
-                        isSelectedDay ? 'bg-blue-50 border border-blue-400 ring-1 ring-blue-400' :
-                        dayShift ? 'bg-white border border-slate-100 hover:border-slate-300' :
-                        'bg-white'
-                      }`}>
-                      <span className="text-[11px] font-extrabold text-slate-400">{day}</span>
-                      {dayShift && (
-                        <button type="button" title={`${dayShift.label} ${dayShift.time}`} onClick={() => handleSelectDayShift(dayShift)}
-                          className={`w-full p-1 mt-1 text-[9px] font-bold rounded-md leading-snug text-left break-words ${isSelectedDay ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{dayShift.shift}</button>
-                      )}
-                      {isSelectedDay && (
-                        <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-blue-600 rounded-full border border-white flex items-center justify-center">
-                          <Check size={6} className="text-white" />
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            {!upcomingShifts.length && <p className="text-xs text-slate-500 mt-4">No upcoming working shifts in the saved roster.</p>}
           </div>
         </div>
       )}

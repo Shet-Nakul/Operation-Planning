@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed,
   ClipboardCheck, History, Loader2, RefreshCw, Search, Users, X, XCircle,
@@ -9,7 +9,7 @@ import { getPoolById, type ServerPoolDetailResponse } from '../../services/api-p
 import { getCatalogShifts, type ServerShift } from '../../services/api-catalogs';
 import { getAllRosterings, type ServerPoolRosteringByDate } from '../../services/api-rosterings';
 import {
-  attendanceLocalDate, createAttendance, getAttendance, updateAttendance,
+  attendanceLocalDate, createAttendance, deleteAttendance, getAttendance, updateAttendance,
   type AttendanceStatus, type ServerAttendance,
 } from '../../services/api-attendance';
 import {
@@ -17,7 +17,7 @@ import {
   type RegisterRow,
 } from '../../lib/attendanceRegister';
 import { cn } from '../../lib/utils';
-import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { ConfirmDialog, useConfirm } from '../ui/ConfirmDialog';
 
 type Props = { poolId: string; onBack: () => void; onBackToPools: () => void };
 type Tab = 'register' | 'history';
@@ -74,7 +74,7 @@ export function PoolAttendance({ poolId, onBack, onBackToPools }: Props) {
   const { pushToast, activeOrgId } = useAppStore();
   const today = useToday();
   const user = readAuthSession().user;
-  const canWrite = user?.role === 'ADMIN' || user?.permissions?.includes('write:attendance') === true;
+  const canWrite = user?.role === 'ADMIN' || ['*', 'write:*', 'write:attendance', 'manage:attendance'].some(permission => user?.permissions?.includes(permission));
 
   const [tab, setTab] = useState<Tab>('register');
   const [detail, setDetail] = useState<ServerPoolDetailResponse | null>(null);
@@ -360,7 +360,7 @@ export function PoolAttendance({ poolId, onBack, onBackToPools }: Props) {
               })}
             </div>}
         </section>
-      </> : detail && <AttendanceHistory poolStaffIds={poolStaffIds} today={today} onOpenDate={date => { setSelectedDate(date); setTab('register'); }} />}
+      </> : detail && <AttendanceHistory poolStaffIds={poolStaffIds} today={today} shifts={shifts} canWrite={canWrite} onChanged={() => void loadWeekRecords()} onOpenDate={date => { setSelectedDate(date); setTab('register'); }} />}
     {pendingChange && <ConfirmDialog title="Change attendance?" confirmLabel="Confirm change"
       message={<>Change <span className="font-semibold">{pendingChange.row.name}</span> from {pendingChange.row.record?.status.toLowerCase()} to {pendingChange.status.toLowerCase()} for {pendingChange.shift} on {longDate.format(toDate(pendingChange.date))}?</>}
       onCancel={() => setPendingChange(null)} onConfirm={() => {
@@ -370,7 +370,7 @@ export function PoolAttendance({ poolId, onBack, onBackToPools }: Props) {
   </div>;
 }
 
-function AttendanceHistory({ poolStaffIds, today, onOpenDate }: { poolStaffIds: Set<string>; today: string; onOpenDate: (date: string) => void }) {
+function AttendanceHistory({ poolStaffIds, today, shifts, canWrite, onChanged, onOpenDate }: { poolStaffIds: Set<string>; today: string; shifts: ServerShift[]; canWrite: boolean; onChanged: () => void; onOpenDate: (date: string) => void }) {
   const [from, setFrom] = useState(() => addDaysIso(today, -29));
   const [to, setTo] = useState(today);
   const [status, setStatus] = useState<'ALL' | AttendanceStatus>('ALL');
@@ -380,6 +380,38 @@ function AttendanceHistory({ poolStaffIds, today, onOpenDate }: { poolStaffIds: 
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [tick, setTick] = useState(0);
+  const [editing, setEditing] = useState<ServerAttendance | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editShift, setEditShift] = useState('');
+  const [editStatus, setEditStatus] = useState<AttendanceStatus>('PRESENT');
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+  const editDialog = useRef<HTMLDialogElement>(null);
+  const [confirm, confirmDialog] = useConfirm();
+
+  useEffect(() => {
+    if (editing && editDialog.current && !editDialog.current.open) editDialog.current.showModal();
+  }, [editing]);
+
+  const saveEdit = async () => {
+    if (!editing || !editDate || editDate > today || !editShift || saving) return;
+    setSaving(true); setActionError(''); setActionSuccess('');
+    try {
+      await updateAttendance(editing.id, { date: editDate, shift_id: Number(editShift), status: editStatus });
+      setEditing(null); setActionSuccess('Attendance updated.'); setTick(value => value + 1); onChanged();
+    } catch (reason) { setActionError(errorText(reason, 'Unable to update attendance.')); }
+    finally { setSaving(false); }
+  };
+  const remove = async (record: ServerAttendance) => {
+    if (!await confirm({ title: 'Delete attendance?', message: `Delete ${record.staff_name}'s ${record.shift_name} attendance on ${record.date}?`, confirmLabel: 'Delete', tone: 'danger' })) return;
+    setSaving(true); setActionError(''); setActionSuccess('');
+    try {
+      await deleteAttendance(record.id);
+      setActionSuccess('Attendance deleted.'); setTick(value => value + 1); onChanged();
+    } catch (reason) { setActionError(errorText(reason, 'Unable to delete attendance.')); }
+    finally { setSaving(false); }
+  };
 
   useEffect(() => {
     if (!from || !to || from > to) return;
@@ -404,6 +436,22 @@ function AttendanceHistory({ poolStaffIds, today, onOpenDate }: { poolStaffIds: 
   const rangeInvalid = Boolean(from && to && from > to);
 
   return <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    {confirmDialog}
+    {editing && <dialog ref={editDialog} aria-labelledby="edit-attendance-title" onCancel={event => { event.preventDefault(); if (!saving) { setEditing(null); setActionError(''); } }} className="m-auto w-[92vw] max-w-md rounded-2xl bg-white shadow-xl backdrop:bg-black/50">
+      <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+        <h3 id="edit-attendance-title" className="text-lg font-bold">Edit attendance for {editing.staff_name}</h3>
+        <label className="block text-sm font-semibold">Date<input type="date" max={today} value={editDate} onChange={event => setEditDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 p-2" /></label>
+        <label className="block text-sm font-semibold">Shift<select value={editShift} onChange={event => setEditShift(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 p-2">
+          {!shifts.some(shift => shift.id === editing.shift_id) && <option value={editing.shift_id}>{editing.shift_name} (current)</option>}
+          {shifts.filter(shift => shift.id === editing.shift_id || String(shift.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE').map(shift => <option key={shift.id} value={shift.id}>{shift.name}{String(shift.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE' ? '' : ' (inactive)'}</option>)}
+        </select></label>
+        <label className="block text-sm font-semibold">Status<select value={editStatus} onChange={event => setEditStatus(event.target.value as AttendanceStatus)} className="mt-1 block w-full rounded-lg border border-slate-200 p-2"><option value="PRESENT">Present</option><option value="ABSENT">Absent</option></select></label>
+        {actionError && <p role="alert" className="text-sm text-rose-700">{actionError}</p>}
+        <div className="flex justify-end gap-2"><button type="button" disabled={saving} onClick={() => { setEditing(null); setActionError(''); }} className="rounded-lg border px-4 py-2 text-sm">Cancel</button><button type="button" disabled={saving || !editDate || editDate > today} onClick={() => void saveEdit()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Save changes</button></div>
+      </div>
+    </dialog>}
+    {actionError && !editing && <p role="alert" className="mx-5 mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{actionError}</p>}
+    {actionSuccess && <p role="status" className="mx-5 mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{actionSuccess}</p>}
     <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-100 px-5 py-4">
       <div>
         <h2 className="text-base font-bold text-slate-900">Attendance history</h2>
@@ -441,6 +489,7 @@ function AttendanceHistory({ poolStaffIds, today, onOpenDate }: { poolStaffIds: 
           <th scope="col" className="px-5 py-3">Status</th>
           <th scope="col" className="px-5 py-3">Recorded by</th>
           <th scope="col" className="px-5 py-3">Last updated</th>
+          {canWrite && <th scope="col" className="px-5 py-3">Actions</th>}
         </tr></thead>
         <tbody className="divide-y divide-slate-100">
           {!loading && filtered.slice((current - 1) * HISTORY_PAGE_SIZE, current * HISTORY_PAGE_SIZE).map(row => <tr key={row.id} className="hover:bg-slate-50/60">
@@ -450,9 +499,10 @@ function AttendanceHistory({ poolStaffIds, today, onOpenDate }: { poolStaffIds: 
             <td className="px-5 py-3"><StatusBadge status={row.status} /></td>
             <td className="px-5 py-3 text-slate-600">{row.updated_by_name || row.created_by_name || '—'}</td>
             <td className="whitespace-nowrap px-5 py-3 text-slate-500">{timestamp.format(new Date(row.updated_at))}</td>
+            {canWrite && <td className="whitespace-nowrap px-5 py-3"><button type="button" disabled={saving} onClick={() => { setEditing(row); setEditDate(row.date); setEditShift(String(row.shift_id)); setEditStatus(row.status); setActionError(''); setActionSuccess(''); }} className="mr-3 font-semibold text-blue-700 hover:underline">Edit</button><button type="button" disabled={saving} onClick={() => void remove(row)} className="font-semibold text-rose-700 hover:underline">Delete</button></td>}
           </tr>)}
-          {loading && <tr><td colSpan={6} className="px-5 py-12 text-center text-slate-500"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>}
-          {!loading && filtered.length === 0 && <tr><td colSpan={6} className="px-5 py-14 text-center">
+          {loading && <tr><td colSpan={canWrite ? 7 : 6} className="px-5 py-12 text-center text-slate-500"><Loader2 size={18} className="mx-auto animate-spin" /></td></tr>}
+          {!loading && filtered.length === 0 && <tr><td colSpan={canWrite ? 7 : 6} className="px-5 py-14 text-center">
             <History size={26} className="mx-auto mb-3 text-slate-300" />
             <p className="text-sm font-bold text-slate-700">No attendance records</p>
             <p className="mt-1 text-xs text-slate-500">Try a different date range or filter.</p>

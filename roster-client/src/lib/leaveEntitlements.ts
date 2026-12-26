@@ -14,6 +14,14 @@ export type EntitlementPeriod = 'yearly' | 'monthly';
 
 export const PREFERRED_SHIFTS_KEY = 'yearlyEntitledPreferredShifts';
 
+export function derivePreferredShiftKey(name: string, period: EntitlementPeriod): string | null {
+  const trimmed = name.trim();
+  if (trimmed && !/^[A-Za-z][A-Za-z0-9]*(?:[\s-]+[A-Za-z0-9]+)*$/.test(trimmed)) return null;
+  const stem = trimmed.split(/[\s-]+/).filter(Boolean)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1)).join('');
+  return `${period}Entitled${stem}PreferredShifts`;
+}
+
 export function deriveLeaveEntitlementKey(name: string, period: EntitlementPeriod): string | null {
   const yearly = deriveYearlyLeaveEntitlementKey(name);
   return yearly ? withEntitlementPeriod(yearly, period) : null;
@@ -36,7 +44,7 @@ export function isPreferredShiftsKey(key: string): boolean {
 }
 
 export function entitlementUnit(key: string): string {
-  if (isPreferredShiftsKey(key)) return 'credits/year';
+  if (isPreferredShiftsKey(key)) return entitlementPeriodOf(key) === 'monthly' ? 'credits/month' : 'credits/year';
   return entitlementPeriodOf(key) === 'monthly' ? 'days/month' : 'days/year';
 }
 
@@ -46,7 +54,11 @@ export function entitlementLabel(key: string, leaveTypes: LeaveTypeLike[] = []):
   const leaveType = leaveTypes.find(item => item.entitlement_key === key);
   if (leaveType) return leaveType.name;
   if (key === 'preferredShiftsPerYear') return 'Preferred shift credits (older format)';
-  if (isPreferredShiftsKey(key)) return 'Preferred shift credits';
+  if (isPreferredShiftsKey(key)) {
+    const name = /^(?:yearly|monthly)Entitled(.*)PreferredShifts$/.exec(key)?.[1]
+      ?.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+    return name ? `${name} preferred shift credits` : 'Preferred shift credits';
+  }
   if (key === 'yearlyLeaves') return 'Yearly leaves (older format)';
   return key;
 }

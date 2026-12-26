@@ -8,6 +8,7 @@ import UsersAdminPage from './pages/UsersAdminPage';
 import ActivityLogPage from './pages/ActivityLogPage';
 import SettingsPage from './pages/SettingsPage';
 import OrganizationPage from './pages/OrganizationPage';
+import ResourceStatusPage from './pages/ResourceStatusPage';
 import { ContractLibrary } from './components/contracts/ContractLibrary';
 import { CreateContract } from './components/contracts/CreateContract';
 import type { Contract, ViewState as ContractView } from './components/contracts/types';
@@ -32,7 +33,7 @@ import {
   subscribeAuthSession, updateStaffById, type ServerPoolDemandMatrixItem, type ServerStaff,
 } from './lib/api';
 
-type Tab = 'pools' | 'staff' | 'contracts' | 'approvals' | 'settings' | 'organization' | 'users' | 'activity';
+type Tab = 'pools' | 'resources' | 'staff' | 'contracts' | 'approvals' | 'settings' | 'organization' | 'users' | 'activity';
 type Focus = { orgId: number; employeeId: string; dateIso: string; shiftKey: string; poolId: string };
 
 function mapStaff(row: ServerStaff): StaffMember {
@@ -139,6 +140,7 @@ export default function App() {
   const selectedStaff = store.staff.find(member => member.id === staffId);
   const nav = [
     { id: 'pools' as const, label: 'Staff pools & rosters', icon: CalendarDays },
+    { id: 'resources' as const, label: 'Resource availability', icon: Briefcase },
     { id: 'staff' as const, label: 'Staff library', icon: Users },
     { id: 'contracts' as const, label: 'Staff contracts', icon: FileText },
     { id: 'approvals' as const, label: 'My team', icon: ClipboardList },
@@ -181,6 +183,7 @@ export default function App() {
       <main className="max-w-7xl mx-auto p-4 sm:p-8">
         {approvals.error && <p role="alert" className="mb-4 text-red-700">Unable to refresh approval notifications: {approvals.error}</p>}
         {tab === 'users' && <UsersAdminPage />}
+        {tab === 'resources' && <ResourceStatusPage />}
         {tab === 'activity' && <ActivityLogPage />}
         {tab === 'settings' && <SettingsPage />}
         {tab === 'organization' && <OrganizationPage onSaved={setOrgName} />}

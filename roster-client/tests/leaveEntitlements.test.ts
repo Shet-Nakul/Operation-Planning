@@ -16,6 +16,7 @@ import {
   entitlementStatus,
   isRequestableEntitlement,
   unlinkedContractLeaveKeys,
+  derivePreferredShiftKey,
 } from '../src/lib/leaveEntitlements';
 
 test('derives yearly leave entitlement keys from leave type names', () => {
@@ -88,6 +89,15 @@ test('generates leave entitlement keys for the chosen period', () => {
   assert.equal(deriveLeaveEntitlementKey('Annual Leave', 'yearly'), 'yearlyEntitledAnnualLeaves');
   assert.equal(deriveLeaveEntitlementKey('Paid Leave', 'monthly'), 'monthlyEntitledPaidLeaves');
   assert.equal(deriveLeaveEntitlementKey('休暇', 'monthly'), null);
+});
+
+test('creates named and unnamed preferred shift keys for either period', () => {
+  assert.equal(derivePreferredShiftKey('', 'monthly'), 'monthlyEntitledPreferredShifts');
+  assert.equal(derivePreferredShiftKey('Night Shift', 'yearly'), 'yearlyEntitledNightShiftPreferredShifts');
+  assert.equal(derivePreferredShiftKey('1 Night', 'monthly'), null);
+  assert.equal(derivePreferredShiftKey('Night!', 'yearly'), null);
+  assert.equal(entitlementUnit('monthlyEntitledNightPreferredShifts'), 'credits/month');
+  assert.equal(entitlementLabel('monthlyEntitledNightPreferredShifts'), 'Night preferred shift credits');
 });
 
 test('switching period keeps the rest of an existing key, independent of renames', () => {

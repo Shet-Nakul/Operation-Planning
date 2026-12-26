@@ -14,6 +14,7 @@ import { getStaffRequests, type StaffRequest } from '../../services/api-staff-re
 import CatalogSelect from "../ui/CatalogSelect";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { activeCatalogOptions } from "../../lib/staffAssignments";
+import { isTimeOffRequest, staffRequestTitle, withApprovedTimeOff } from "../../lib/shiftRequests";
 
 interface ProfileDetailProps {
   member: StaffMember;
@@ -49,7 +50,7 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
     }).catch(error => { if (!cancelled) setRequestsError(error.message); });
     return () => { cancelled = true; };
   }, [member.employeeId, requestsRefresh, viewMode]);
-  const approvedRequests = staffRequests.filter(request => request.status === 'APPROVED');
+  const approvedTimeOff = staffRequests.filter(request => request.status === 'APPROVED' && isTimeOffRequest(request));
   const [contractTypeById, setContractTypeById] = useState<Record<string, 'STATIC' | 'DYNAMIC'>>({});
   const [serverStaff, setServerStaff] = useState<ServerStaff | null>(null);
   const [leaveTypes, setLeaveTypes] = useState<ServerLeaveType[]>([]);
@@ -75,7 +76,7 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
 
   useEffect(() => {
     void refreshBalances();
-  }, [activeOrgId, member.employeeId, member.contractId]);
+  }, [activeOrgId, member.employeeId, member.contractId, requestsRefresh]);
 
   const isStaticContract = useMemo(() => {
     const contractId = String(member.contractId ?? '').trim();
@@ -323,7 +324,7 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
     return () => {
       cancelled = true;
     };
-  }, [activeTab, member.employeeId, rosteringFocus, store.settings?.orgGlobalSettings?.organization_id]);
+  }, [activeTab, member.employeeId, rosteringFocus, requestsRefresh, store.settings?.orgGlobalSettings?.organization_id]);
 
   useEffect(() => {
     didAutoSnapMonthRef.current = false;
@@ -352,19 +353,10 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
     return ids.map((id) => poolNameById[id] || id);
   }, [member.pools, poolNameById]);
 
-  const employeeAssignmentByDate = useMemo(() => {
-    const assignments = { ...(employeeRostering ?? {}) };
-    for (const request of staffRequests.filter(item => item.status === 'APPROVED').reverse()) {
-      const current = new Date(`${request.start_date}T00:00:00Z`);
-      const stop = new Date(`${request.end_date}T00:00:00Z`);
-      while (current <= stop) {
-        const date = current.toISOString().slice(0, 10);
-        assignments[date] = { pool: assignments[date]?.pool, shift: request.metadata?.swap ? request.metadata.preferred_shift : request.shift || 'V' };
-        current.setUTCDate(current.getUTCDate() + 1);
-      }
-    }
-    return assignments;
-  }, [employeeRostering, staffRequests]);
+  const employeeAssignmentByDate = useMemo(
+    () => withApprovedTimeOff(employeeRostering ?? {}, staffRequests),
+    [employeeRostering, staffRequests],
+  );
 
   const staffTypeTags = useMemo(() => {
     const raw = Array.isArray(member.specialization) ? member.specialization : [];
@@ -962,16 +954,16 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
 
               <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100">
                 <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-4">Upcoming Time Off</h4>
-                {approvedRequests.filter(request => request.end_date >= new Date().toISOString().slice(0, 10)).map(request => <div key={request.id} className="flex items-center gap-4 mb-3">
+                {approvedTimeOff.filter(request => request.end_date >= new Date().toISOString().slice(0, 10)).map(request => <div key={request.id} className="flex items-center gap-4 mb-3">
                   <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600">
                     <Plane size={24} />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-slate-900">{request.leave_type_name || (request.shift === 'O' ? 'Shift Off' : request.shift)}</p>
+                    <p className="text-sm font-bold text-slate-900">{staffRequestTitle(request)}</p>
                     <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{request.start_date} - {request.end_date}</p>
                   </div>
                 </div>)}
-                {!approvedRequests.some(request => request.end_date >= new Date().toISOString().slice(0, 10)) && <p className="text-xs text-slate-500">No approved upcoming requests.</p>}
+                {!approvedTimeOff.some(request => request.end_date >= new Date().toISOString().slice(0, 10)) && <p className="text-xs text-slate-500">No approved upcoming time off.</p>}
               </div>
 
               <div className="bg-white rounded-[2rem] p-6 shadow-sm border border-slate-100">

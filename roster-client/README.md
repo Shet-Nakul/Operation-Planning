@@ -25,8 +25,8 @@ that server must allow the client origin via CORS.
 
 - Organization admins manage staff, contracts, pools, demand, rosters, staff
   requests, users, organization details and rostering settings.
-- Staff sign in to see their calendar, profile, leave and swap requests, and
-  supervisor approvals.
+- Staff sign in to see their calendar, profile, leave, swap and preferred shift
+  requests, and supervisor approvals.
 - Superadmins manage organizations and organization administrators.
 
 Accounts are created through the existing administrative interfaces; there is
@@ -45,6 +45,28 @@ only pools without a ward.
 Settings include shifts, leave types, departments, skills, specializations,
 staff roles, global shift rules and the roster planning horizon. Saving the
 horizon uses the backend's shared global settings endpoint.
+
+## Staff requests
+
+The **Request Center** has Overview, Leave, Shift Swap and Set Preference tabs.
+
+- **Set Preference** picks one shift per day in a weekly grid. The server approves
+  preferences immediately and charges one preferred shift credit per day, so they
+  can't be withdrawn. The earliest date is the day after tomorrow. The grid uses
+  the browser's date; the server checks again using `APP_TIMEZONE`.
+- **Shift Swap** exchanges shift and pool with a colleague on the same date. The
+  supervisor approves first, then a hospital admin. Final approval changes the
+  saved roster directly. It is refused if the roster has changed since the request
+  or a rostering run is in progress. Drafts are stored in the browser only.
+
+Calendars show the saved roster and approved time off. The Request Center overview
+also shows an approved preference until the roster includes it.
+
+Attendance history supports editing a record's date, shift, and status or deleting
+it after confirmation. Contract entitlements can include monthly or yearly
+preferred-shift balances with an optional name. **Resource availability** shows
+the server-calculated live status of pool resources and renewable-resource units;
+use Refresh to request current values.
 
 ## Validate and deploy
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CalendarDays, Pencil, Plus, RotateCcw, Save, Settings, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { apiFetch, createForbiddenPatternRecord, getContracts, getForbiddenPatternRecords, getOrgGlobalSettings, updateForbiddenPatternRecord, upsertOrgGlobalSettings, type ServerContract, type ServerForbiddenPatternRecord } from '../lib/api';
+import { ApiError } from '../services/api-core';
 import { DEFAULT_FORBIDDEN_PATTERNS } from '../types/settings';
 import { toSolverForbiddenPatterns } from '../lib/forbiddenPatterns';
 import { useConfirm } from '../components/ui/ConfirmDialog';
@@ -130,7 +131,12 @@ export default function SettingsPage() {
     if (!await confirm({ title: 'Delete catalog entry?', message: <>Delete <span className="font-semibold">{row.name}</span>? This cannot be undone.</>, confirmLabel: 'Delete', tone: 'danger' })) return;
     setBusy(true); setError('');
     try { await apiFetch(`/api/catalogs/${catalog}/${row.id}`, { method: 'DELETE' }); await loadCatalog(); refreshSettings(); pushToast('Catalog entry deleted.'); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to delete catalog entry'); }
+    catch (reason) {
+      const message = reason instanceof Error ? reason.message : 'Unable to delete catalog entry';
+      setError(catalog === 'wards' && reason instanceof ApiError && reason.status === 409
+        ? `${message} Remove the ward from staff and pools, or set it inactive instead.`
+        : message);
+    }
     finally { setBusy(false); }
   };
   const saveHorizon = async () => {

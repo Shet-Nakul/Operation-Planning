@@ -1,7 +1,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildRegister, mergePoolRosterings, startOfWeekIso, summarizeRegister } from '../src/lib/attendanceRegister';
-import { createAttendance, getAttendance, updateAttendance } from '../src/services/api-attendance';
+import { createAttendance, deleteAttendance, getAttendance, updateAttendance } from '../src/services/api-attendance';
 import { clearAuthSession, setAuthSession } from '../src/services/api-core';
 
 const originalFetch = globalThis.fetch;
@@ -74,6 +74,21 @@ test('attendance writes send only API-supported fields and preserve UUIDs', asyn
       method: 'PUT',
       body: { status: 'ABSENT' },
     },
+  ]);
+});
+
+test('attendance corrections and deletion use the record UUID', async () => {
+  authenticate();
+  const requests: { method: string; url: string; body: unknown }[] = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push({ method: String(init?.method), url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return Response.json({ success: true, data: attendance });
+  };
+  await updateAttendance(attendanceId, { date: '2026-12-18', shift_id: 4, status: 'ABSENT' });
+  await deleteAttendance(attendanceId);
+  assert.deepEqual(requests, [
+    { method: 'PUT', url: `/api/attendance/${attendanceId}`, body: { date: '2026-12-18', shift_id: 4, status: 'ABSENT' } },
+    { method: 'DELETE', url: `/api/attendance/${attendanceId}`, body: undefined },
   ]);
 });
 

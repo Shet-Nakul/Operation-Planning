@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Filter, Plus } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { StaffMember } from "./types";
 import { AppStoreContext } from "../../context/AppStoreContext";
+import CatalogSelect from "../ui/CatalogSelect";
 
 const PAGE_SIZE = 10;
 
@@ -182,43 +183,40 @@ export default function StaffDirectory({
                   />
                 </th>
                 <th className="px-4 py-3 text-left">
-                  <select
-                    className="w-full min-w-40 bg-white border border-slate-200 h-9 rounded-lg px-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  <CatalogSelect
                     value={specializationFilter}
-                    onChange={(e) => setSpecializationFilter(e.target.value)}
-                  >
-                    <option value="">All</option>
-                    {specializationOptions.map(spec => (
-                      <option key={spec} value={spec}>{spec}</option>
-                    ))}
-                  </select>
+                    onChange={setSpecializationFilter}
+                    options={[
+                      { value: '', label: 'All' },
+                      ...specializationOptions.map(spec => ({ value: spec, label: spec })),
+                    ]}
+                    className="min-w-40"
+                  />
                 </th>
                 <th className="px-4 py-3 text-left">
-                  <select
-                    className="w-full min-w-36 bg-white border border-slate-200 h-9 rounded-lg px-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  <CatalogSelect
                     value={departmentFilter}
-                    onChange={(e) => setDepartmentFilter(e.target.value)}
+                    onChange={setDepartmentFilter}
                     disabled={departmentOptions.length === 0}
-                  >
-                    <option value="">All</option>
-                    {departmentOptions.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: 'All' },
+                      ...departmentOptions.map(department => ({ value: department, label: department })),
+                    ]}
+                    className="min-w-36"
+                  />
                 </th>
                 <th className="px-4 py-3 text-left">
-                  <select
-                    aria-label="Filter by ward"
-                    className="w-full min-w-32 bg-white border border-slate-200 h-9 rounded-lg px-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  <CatalogSelect
+                    ariaLabel="Filter by ward"
                     value={wardFilter}
-                    onChange={(e) => setWardFilter(e.target.value)}
+                    onChange={setWardFilter}
                     disabled={wardOptions.length === 0}
-                  >
-                    <option value="">All</option>
-                    {wardOptions.map((w) => (
-                      <option key={w} value={w}>{w}</option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: 'All' },
+                      ...wardOptions.map(ward => ({ value: ward, label: ward })),
+                    ]}
+                    className="min-w-32"
+                  />
                 </th>
                 <th className="px-4 py-3 text-center">
                   <input

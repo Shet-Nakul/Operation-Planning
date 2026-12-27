@@ -18,6 +18,7 @@ import {
 } from '../../lib/attendanceRegister';
 import { cn } from '../../lib/utils';
 import { ConfirmDialog, useConfirm } from '../ui/ConfirmDialog';
+import CatalogSelect from '../ui/CatalogSelect';
 
 type Props = { poolId: string; onBack: () => void; onBackToPools: () => void };
 type Tab = 'register' | 'history';
@@ -284,12 +285,18 @@ export function PoolAttendance({ poolId, onBack, onBackToPools }: Props) {
                 <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input aria-label="Search staff" placeholder="Search staff…" value={search} onChange={event => setSearch(event.target.value)} className="h-9 w-56 rounded-lg border border-slate-200 pl-9 pr-3 text-sm" />
               </div>
-              <select aria-label="Filter by status" value={statusFilter} onChange={event => setStatusFilter(event.target.value as StatusFilter)} className="h-9 rounded-lg border border-slate-200 px-3 text-sm">
-                <option value="ALL">All statuses</option>
-                <option value="UNMARKED">Not marked</option>
-                <option value="PRESENT">Present</option>
-                <option value="ABSENT">Absent</option>
-              </select>
+              <CatalogSelect
+                ariaLabel="Filter by status"
+                value={statusFilter}
+                onChange={value => setStatusFilter(value as StatusFilter)}
+                options={[
+                  { value: 'ALL', label: 'All statuses' },
+                  { value: 'UNMARKED', label: 'Not marked' },
+                  { value: 'PRESENT', label: 'Present' },
+                  { value: 'ABSENT', label: 'Absent' },
+                ]}
+                className="w-40"
+              />
               <button type="button" aria-label="Refresh attendance" onClick={() => void loadWeekRecords()} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"><RefreshCw size={15} className={recordsLoading ? 'animate-spin' : ''} /></button>
             </div>
           </div>
@@ -441,11 +448,24 @@ function AttendanceHistory({ poolStaffIds, today, shifts, canWrite, onChanged, o
       <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
         <h3 id="edit-attendance-title" className="text-lg font-bold">Edit attendance for {editing.staff_name}</h3>
         <label className="block text-sm font-semibold">Date<input type="date" max={today} value={editDate} onChange={event => setEditDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 p-2" /></label>
-        <label className="block text-sm font-semibold">Shift<select value={editShift} onChange={event => setEditShift(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 p-2">
-          {!shifts.some(shift => shift.id === editing.shift_id) && <option value={editing.shift_id}>{editing.shift_name} (current)</option>}
-          {shifts.filter(shift => shift.id === editing.shift_id || String(shift.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE').map(shift => <option key={shift.id} value={shift.id}>{shift.name}{String(shift.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE' ? '' : ' (inactive)'}</option>)}
-        </select></label>
-        <label className="block text-sm font-semibold">Status<select value={editStatus} onChange={event => setEditStatus(event.target.value as AttendanceStatus)} className="mt-1 block w-full rounded-lg border border-slate-200 p-2"><option value="PRESENT">Present</option><option value="ABSENT">Absent</option></select></label>
+        <label className="block text-sm font-semibold">Shift<CatalogSelect
+          value={editShift}
+          onChange={setEditShift}
+          options={[
+            ...(!shifts.some(shift => shift.id === editing.shift_id) ? [{ value: String(editing.shift_id), label: `${editing.shift_name} (current)` }] : []),
+            ...shifts.filter(shift => shift.id === editing.shift_id || String(shift.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE').map(shift => ({
+              value: String(shift.id),
+              label: `${shift.name}${String(shift.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE' ? '' : ' (inactive)'}`,
+            })),
+          ]}
+          className="mt-1 w-full"
+        /></label>
+        <label className="block text-sm font-semibold">Status<CatalogSelect
+          value={editStatus}
+          onChange={value => setEditStatus(value as AttendanceStatus)}
+          options={[{ value: 'PRESENT', label: 'Present' }, { value: 'ABSENT', label: 'Absent' }]}
+          className="mt-1 w-full"
+        /></label>
         {actionError && <p role="alert" className="text-sm text-rose-700">{actionError}</p>}
         <div className="flex justify-end gap-2"><button type="button" disabled={saving} onClick={() => { setEditing(null); setActionError(''); }} className="rounded-lg border px-4 py-2 text-sm">Cancel</button><button type="button" disabled={saving || !editDate || editDate > today} onClick={() => void saveEdit()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Save changes</button></div>
       </div>
@@ -465,11 +485,12 @@ function AttendanceHistory({ poolStaffIds, today, shifts, canWrite, onChanged, o
           <input type="date" value={to} min={from} max={today} onChange={event => setTo(event.target.value)} className="mt-1 block h-9 rounded-lg border border-slate-200 px-3 text-sm font-medium normal-case tracking-normal text-slate-700" />
         </label>
         <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Status
-          <select value={status} onChange={event => setStatus(event.target.value as 'ALL' | AttendanceStatus)} className="mt-1 block h-9 rounded-lg border border-slate-200 px-3 text-sm font-medium normal-case tracking-normal text-slate-700">
-            <option value="ALL">All</option>
-            <option value="PRESENT">Present</option>
-            <option value="ABSENT">Absent</option>
-          </select>
+          <CatalogSelect
+            value={status}
+            onChange={value => setStatus(value as 'ALL' | AttendanceStatus)}
+            options={[{ value: 'ALL', label: 'All' }, { value: 'PRESENT', label: 'Present' }, { value: 'ABSENT', label: 'Absent' }]}
+            className="mt-1 w-32"
+          />
         </label>
         <div className="relative">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

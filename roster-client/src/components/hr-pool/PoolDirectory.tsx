@@ -18,6 +18,7 @@ import { motion } from 'motion/react';
 import { cn } from '../../lib/utils';
 import { getCatalogDepartments, getPools, type ServerPoolListItem } from '../../lib/api';
 import { useAppStore } from '../../context/AppStoreContext';
+import CatalogSelect from '../ui/CatalogSelect';
 
 interface PoolDirectoryProps {
   onNavigate: (view: ViewState) => void;
@@ -217,42 +218,41 @@ export const PoolDirectory: React.FC<PoolDirectoryProps> = ({ onNavigate, onSele
           </div>
           <div>
             <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Skill Type</label>
-            <select
+            <CatalogSelect
               value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value)}
-              className="w-full px-4 py-2.5 bg-white border border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary rounded-xl text-sm shadow-sm outline-none transition-all"
-            >
-              <option>All Skill Types</option>
-              {skillOptions.map((skill) => (
-                <option key={skill} value={skill}>{skill}</option>
-              ))}
-            </select>
+              onChange={setSkillFilter}
+              options={[
+                { value: 'All Skill Types', label: 'All Skill Types' },
+                ...skillOptions.map(skill => ({ value: skill, label: skill })),
+              ]}
+              className="w-full"
+            />
           </div>
           <div>
             <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Department</label>
-            <select
+            <CatalogSelect
               value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-              className="w-full px-4 py-2.5 bg-white border border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary rounded-xl text-sm shadow-sm outline-none transition-all"
-            >
-              <option>All Departments</option>
-              {departmentOptions.map((department) => (
-                <option key={department} value={department}>{department}</option>
-              ))}
-            </select>
+              onChange={setDeptFilter}
+              options={[
+                { value: 'All Departments', label: 'All Departments' },
+                ...departmentOptions.map(department => ({ value: department, label: department })),
+              ]}
+              className="w-full"
+            />
           </div>
           <div>
             <label htmlFor="pool-ward-filter" className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Ward</label>
-            <select
+            <CatalogSelect
               id="pool-ward-filter"
               value={wardFilter}
-              onChange={(e) => setWardFilter(e.target.value)}
-              className="w-full px-4 py-2.5 bg-white border border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary rounded-xl text-sm shadow-sm outline-none transition-all"
-            >
-              <option value="">All Wards</option>
-              <option value="unassigned">No ward</option>
-              {wardOptions.map((ward) => <option key={ward.id} value={String(ward.id)}>{ward.name}</option>)}
-            </select>
+              onChange={setWardFilter}
+              options={[
+                { value: '', label: 'All Wards' },
+                { value: 'unassigned', label: 'No ward' },
+                ...wardOptions.map(ward => ({ value: String(ward.id), label: ward.name })),
+              ]}
+              className="w-full"
+            />
           </div>
         </div>
       </section>

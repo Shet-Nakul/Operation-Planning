@@ -42,6 +42,10 @@ Under **Staff pools & rosters**, assign an optional ward when creating a pool
 or change it in the pool details. The directory can filter by ward or show
 only pools without a ward.
 
+**Non-human pools** manages beds, equipment, rooms, devices and vehicles. Create a
+pool, add units, set the pool's weekly availability, and change a unit's status or
+block times. Unit IDs must be unique, so give each pool its own unit prefix.
+
 Settings include shifts, leave types, departments, skills, specializations,
 staff roles, global shift rules and the roster planning horizon. Saving the
 horizon uses the backend's shared global settings endpoint.

@@ -1007,30 +1007,23 @@ export default function ProfileDetail({ member, onUpdate, onBack, onArchive, ros
             <div className="space-y-6">
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">Day of the Week</label>
-                <select 
-                  className="w-full bg-slate-50 border-none rounded-xl h-12 focus:ring-2 focus:ring-blue-500"
+                <CatalogSelect
                   value={newBlock.day}
-                  onChange={(e) => setNewBlock(prev => ({ ...prev, day: e.target.value }))}
-                >
-                  {days.map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
+                  onChange={(value) => setNewBlock(prev => ({ ...prev, day: value }))}
+                  options={days.map(day => ({ value: day, label: day }))}
+                  className="w-full"
+                />
               </div>
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">Assigned Role</label>
-                <select 
-                  className="w-full bg-slate-50 border-none rounded-xl h-12 focus:ring-2 focus:ring-blue-500"
+                <CatalogSelect
                   value={newBlock.role}
-                  onChange={(e) => setNewBlock(prev => ({ ...prev, role: e.target.value }))}
+                  onChange={(value) => setNewBlock(prev => ({ ...prev, role: value }))}
                   disabled={scheduleRoleOptions.length === 0}
-                >
-                  {scheduleRoleOptions.length === 0 ? (
-                    <option value="">Add a resource role first</option>
-                  ) : (
-                    scheduleRoleOptions.map((label) => (
-                      <option key={label} value={label}>{label}</option>
-                    ))
-                  )}
-                </select>
+                  options={scheduleRoleOptions.map(label => ({ value: label, label }))}
+                  emptyLabel="Add a resource role first"
+                  className="w-full"
+                />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">

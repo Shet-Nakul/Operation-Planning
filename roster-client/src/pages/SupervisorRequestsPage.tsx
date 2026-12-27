@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, X, RefreshCw, UserRound, Users, ClipboardList, Clock, Search, ChevronLeft, ChevronRight, CalendarDays, ArrowRightLeft, AlertCircle } from 'lucide-react';
 import { cn } from '../lib/utils';
+import CatalogSelect from '../components/ui/CatalogSelect';
 import { getStaffRequests, getSupervisorTeam, reviewStaffRequest, staffRequestStage, type StaffRequest } from '../services/api-staff-requests';
 import type { ServerStaff } from '../services/api-staff';
 import { staffRequestTitle, swapDecisionMessage, swapRosterOutcome } from '../lib/shiftRequests';
@@ -134,7 +135,12 @@ export default function SupervisorRequestsPage({ onViewProfile, directReportsOnl
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/40 px-6 py-3">
           <div className="relative w-full sm:max-w-xs"><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input aria-label="Search staff requests" placeholder="Search staff, request, or reason..." value={requestSearch} onChange={event => { setRequestSearch(event.target.value); setRequestPage(1); }} className={cn(controlStyle, 'w-full pl-9')} /></div>
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">Status<select aria-label="Request status" value={status} onChange={event => { setStatus(event.target.value); setRequestPage(1); }} className={controlStyle}><option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="ALL">All</option></select></label>
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">Status<CatalogSelect ariaLabel="Request status" value={status} onChange={value => { setStatus(value); setRequestPage(1); }} options={[
+            { value: 'PENDING', label: 'Pending' },
+            { value: 'APPROVED', label: 'Approved' },
+            { value: 'REJECTED', label: 'Rejected' },
+            { value: 'ALL', label: 'All' },
+          ]} className="w-40" /></label>
         </div>
         <div className="overflow-x-auto">
           <table aria-label="Staff requests" className="w-full min-w-[980px] text-left">

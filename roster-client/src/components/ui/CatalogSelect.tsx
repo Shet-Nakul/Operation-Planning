@@ -9,6 +9,7 @@ export interface CatalogSelectOption {
 
 interface CatalogSelectProps {
   id?: string;
+  ariaLabel?: string;
   value: string;
   onChange: (value: string) => void;
   options: CatalogSelectOption[];
@@ -22,6 +23,7 @@ interface CatalogSelectProps {
 
 export default function CatalogSelect({
   id,
+  ariaLabel,
   value,
   onChange,
   options,
@@ -57,9 +59,11 @@ export default function CatalogSelect({
       <button
         id={id}
         type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
         disabled={disabled || isEmpty}
         onClick={() => setOpen((prev) => !prev)}
-        className="w-full bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary rounded-t-xl min-h-12 px-4 py-2.5 text-xs font-bold outline-none flex items-center justify-between gap-2 hover:border-primary/40 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+        className="w-full bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-1 rounded-t-xl min-h-12 px-4 py-2.5 text-xs font-bold outline-none flex items-center justify-between gap-2 hover:border-primary/40 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <span
           className={cn(

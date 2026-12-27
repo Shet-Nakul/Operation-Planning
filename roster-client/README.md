@@ -48,7 +48,8 @@ block times. Unit IDs must be unique, so give each pool its own unit prefix.
 
 Settings include shifts, leave types, departments, skills, specializations,
 staff roles, global shift rules and the roster planning horizon. Saving the
-horizon uses the backend's shared global settings endpoint.
+horizon uses the backend's shared global settings endpoint. Catalog entries are
+added and edited in a dialog opened from the **Add** button or an entry's edit icon.
 
 ## Staff requests
 

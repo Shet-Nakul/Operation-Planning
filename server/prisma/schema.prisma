@@ -440,6 +440,7 @@ model ResourcePool {
   ward            String? // Kept in sync with Ward.name
   location        String?
   primary_role    String?
+  demand_hard     Boolean      @default(true) // sent to the solver as pool_demand_hard[pool_id]: demand must be met exactly
   static_pct      Int          @default(50)
   dynamic_pct     Int          @default(50)
   metadata        Json?        @default("{}")

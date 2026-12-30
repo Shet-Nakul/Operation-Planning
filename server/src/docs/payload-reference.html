@@ -212,7 +212,7 @@ pre {
   <div class="nav-section">
     <div class="nav-group">Scheduling</div>
     <a class="nav-link s" href="#sched-triggers">Trigger conditions</a>
-    <a class="nav-link s" href="#sched-grouping">Union-find grouping</a>
+    <a class="nav-link s" href="#sched-grouping">Pool grouping</a>
     <a class="nav-link s" href="#sched-payload">Sample payload</a>
     <a class="nav-link s" href="#sched-fields">Field breakdown</a>
     <a class="nav-link s" href="#sched-ws">WebSocket flow</a>
@@ -280,13 +280,13 @@ pre {
     <div class="tcard">
       <div class="tcard-head">
         <span class="tnum s">3</span>
-        <span class="tcard-name">Dirty-counter auto-trigger — schedulingAutoTrigger.ts</span>
+        <span class="tcard-name">Pool-scoped dirty auto-trigger — schedulingAutoTrigger.ts</span>
         <span class="tcard-route">Every 10 s</span>
       </div>
       <div class="tcard-body">
-        <code>markSchedulingDirty(orgId)</code> is called from every successful create/update/delete in <code>contractsController</code>, <code>staffController</code>, and <code>poolsController</code> (including <code>updatePoolDemand</code>). A <code>setInterval</code> checks every 10 s — if any org's counter is &gt; 0 and no run is in flight, that org's counter is reset to 0 and <code>triggerProcess(orgId, { triggerDate: new Date() })</code> is called.
+        Pool-scoped: <code>markSchedulingDirty(orgId, poolIds)</code> adds the pools a change touched to that org's dirty set. Staff create/update/delete → the staff member's pools (before <em>and</em> after an update, so a move marks both); pool create/update/demand change → that pool; contract create/update/delete → the pools of every staff member on that contract; leave approved or preferred shift auto-approved → the staff member's pools. A change that touches no pool starts nothing. Every 10 s, if no run is in flight, the first org with dirty pools has them taken and <code>triggerProcess(orgId, { triggerDate: now, poolIds })</code> runs: only the groups containing those pools (department + ward, merged where staff are shared) are built and sent, and the result is merged into the stored roster for just those pools; every other group keeps its roster. Changes during a run wait for the next one; a failed run puts its pools back; a run with nothing to roster (e.g. too few dynamic staff) drops its pools instead of retrying every tick.
         <br><br>
-        <strong>Dirty-trigger payload differs from cron/manual:</strong> <code>start_date</code> is set to <em>today</em> (in <code>APP_TIMEZONE</code>) instead of the first of next month, and <code>horizon</code> is the remaining days in the current month (including today) rather than the full next month. <code>previous_schedule</code> is unchanged — it always reads the current calendar month's <code>Rostering.employee_centric</code>.
+        <strong>Dirty-trigger window differs from cron/manual:</strong> <code>start_date</code> is <em>today</em> (in <code>APP_TIMEZONE</code>) and the horizon runs to the end of <em>next</em> month.
         <br><br>
         Changes that land while a run is active accumulate and are picked up on the next tick after the run completes (via <code>onSchedulingComplete</code> hook).
       </div>
@@ -297,8 +297,9 @@ pre {
     <div class="callout-label">Post-run cleanup</div>
     <p>Group results are accumulated in memory (<code>accEmployeeCentric</code>, <code>accPoolCentric</code>, <code>accDateCentric</code>) as each <code>completed</code> message arrives. Only after the <em>last</em> group completes does the manager save to the database in two steps:</p>
     <ol style="margin:6px 0 0 18px;padding:0;line-height:1.8">
-      <li><strong>Delete the previous result</strong> — removes the single existing row for this org + year + month (if any). Prisma's <code>deleteMany</code> is used here simply because it accepts plain field filters; it still only ever removes that one row since <code>(organization_id, year, month)</code> is a unique key.</li>
-      <li><strong>Write the new result</strong> — inserts a fresh row with the fully accumulated data from all groups.</li>
+      <li><strong>One row per month</strong> — the result is split by the date of each entry (<code>splitRosteringViewsByMonth</code>), so a run that spans months (a dirty run covers today → end of next month) writes each month to its own <code>(organization_id, year, month)</code> row, all in one transaction.</li>
+      <li><strong>Full run</strong> (cron / <code>POST /api/rostering</code>) — each month row for this org + year + month is <code>upsert</code>ed with the accumulated data of every group, replacing what was there.</li>
+      <li><strong>Pool-scoped dirty run</strong> — the existing row is read inside the same transaction and the new result is merged with <code>mergeRosteringViews</code>: only the pools (and their staff) in this run are replaced, every other group keeps its stored roster.</li>
     </ol>
     <p style="margin-top:8px">This means the old rostering data stays readable throughout the run and is replaced in one clean operation at the very end.</p>
   </div>
@@ -307,30 +308,34 @@ pre {
 
 <section id="sched-grouping">
   <div class="sec-badge sched">● Scheduling</div>
-  <h2 class="sec-title">Union-Find Grouping</h2>
-  <p class="sec-lead">Pools that share at least one employee are merged into a single solver job. Each group produces one payload sent serially to the solver. The solver enforces rest constraints across all pools an employee appears in — it needs the full picture at once.</p>
+  <h2 class="sec-title">Pool Grouping: Department + Ward, then Shared Staff</h2>
+  <p class="sec-lead">Pools are grouped into solver jobs in two steps. First, pools with the same <strong>department and ward</strong> are joined. Then any groups that still <strong>share a staff member</strong> are merged, so nobody is solved in two payloads. Pools with neither a department nor a ward are grouped by shared staff only. Pools with no staff are left out. Each group produces one payload, sent serially to the solver.</p>
 
   <div class="code-wrap">
-    <div class="code-bar"><span class="code-bar-label">Algorithm (schedulingPayloadPreparer.ts)</span><span class="code-bar-tag">Logic</span></div>
-<pre><span class="cm">// 1. For each ResourcePool, collect the set of Staff who have that pool_id
-//    in their pool_assignments JSON array.</span>
-poolEmployeeSets[<span class="cs">"TRA-SUR-0001"</span>] = <span class="cn">new</span> Set([<span class="cs">"STAFF-JD-0001"</span>, <span class="cs">"STAFF-AL-0002"</span>])
-poolEmployeeSets[<span class="cs">"TRA-ICU-0001"</span>] = <span class="cn">new</span> Set([<span class="cs">"STAFF-AL-0002"</span>, <span class="cs">"STAFF-SM-0003"</span>])
-poolEmployeeSets[<span class="cs">"CARD-SUR-0001"</span>] = <span class="cn">new</span> Set([<span class="cs">"STAFF-RS-0004"</span>, <span class="cs">"STAFF-MK-0005"</span>])
+    <div class="code-bar"><span class="code-bar-label">Algorithm (schedulingPayloadPreparer.ts, buildPoolGroups)</span><span class="code-bar-tag">Logic</span></div>
+<pre><span class="cm">// 1. For each ResourcePool, collect the Staff that have its pool_id in pool_assignments,
+//    and its location key = (department_id, ward_id). No department and no ward → no key.</span>
+TRA-SUR-0001  Surgery,  no ward   staff [STAFF-JD-0001, STAFF-AL-0002]
+SUR-0011      Surgery,  no ward   staff [STAFF-RS-0004]
+ICU-W1        Critical Care, Ward 1  staff [STAFF-SM-0003, STAFF-AL-0002]
+ICU-W2        Critical Care, Ward 2  staff [STAFF-MK-0005, STAFF-PK-0006]
+LOOSE-1       none,     none      staff [STAFF-TN-0007]
 
-<span class="cm">// 2. Union-find: pair each pool against every other pool.
-//    If any employee appears in both → union(poolA, poolB).</span>
-<span class="cm">// STAFF-AL-0002 is in both TRA-SUR-0001 and TRA-ICU-0001 → merged into Group A
-// CARD-SUR-0001 has no overlap → separate Group B</span>
+<span class="cm">// 2. Union pools with the same location key.</span>
+TRA-SUR-0001 + SUR-0011               <span class="cm">(both Surgery, no ward)</span>
+
+<span class="cm">// 3. Union pools that share any staff member (also merges across departments/wards).</span>
+STAFF-AL-0002 is in TRA-SUR-0001 and ICU-W1 → their groups merge
 
 <span class="cm">// Result:</span>
-Group A → pools [<span class="cs">"TRA-SUR-0001"</span>, <span class="cs">"TRA-ICU-0001"</span>]  → 1 payload
-Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1 payload</pre>
+Group A → [<span class="cs">"TRA-SUR-0001"</span>, <span class="cs">"SUR-0011"</span>, <span class="cs">"ICU-W1"</span>]  → 1 payload
+Group B → [<span class="cs">"ICU-W2"</span>]                              → 1 payload
+Group C → [<span class="cs">"LOOSE-1"</span>]                             → 1 payload (if ≥ 2 dynamic staff)</pre>
   </div>
 
   <div class="callout err">
     <div class="callout-label">Skip condition</div>
-    <p>If a group contains <strong>fewer than 2 employees on a DYNAMIC contract</strong>, no payload is built for it. The check runs after union-find, per group. Static-only groups have nothing for the solver to optimize and are silently dropped.</p>
+    <p>If a group contains <strong>fewer than 2 employees on a DYNAMIC contract</strong>, no payload is built for it. The check runs after grouping, per group. Static-only groups have nothing for the solver to optimize and are silently dropped.</p>
   </div>
 </section>
 
@@ -338,14 +343,18 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
 <section id="sched-payload">
   <div class="sec-badge sched">● Scheduling</div>
   <h2 class="sec-title">Sample Payload — Group A</h2>
-  <p class="sec-lead">The inner <code>data</code> object sent inside the WebSocket envelope for the pool group containing TRA-SUR-0001 + TRA-ICU-0001. See the WebSocket section for the full <code>{data, config}</code> wrapper.</p>
+  <p class="sec-lead">The payload sent as-is (no envelope) to the new solver's <code>WS /roster/</code> for the pool group containing TRA-SUR-0001 + TRA-ICU-0001. See the WebSocket section for the full <code>{data, config}</code> wrapper.</p>
 
   <div class="code-wrap">
     <div class="code-bar"><span class="code-bar-label">scheduling-payload.json</span><span class="code-bar-tag">JSON</span></div>
 <pre>{
   <span class="ck">"start_date"</span>: <span class="cs">"2026-08-01"</span>,        <span class="ca">// cron/manual: first day of NEXT month | dirty trigger: today (APP_TIMEZONE)</span>
-  <span class="ck">"horizon"</span>: <span class="cn">31</span>,                    <span class="ca">// cron/manual: days in next month (28–31) | dirty trigger: remaining days in current month incl. today</span>
+  <span class="ck">"horizon"</span>: <span class="cn">31</span>,                    <span class="ca">// cron/manual: days in next month (28–31) | dirty trigger: today → end of next month</span>
 
+  <span class="ck">"pool_demand_hard"</span>: {               <span class="ca">// ResourcePool.demand_hard per pool in this group (default true)</span>
+    <span class="ck">"TRA-SUR-0001"</span>: <span class="cn">true</span>,
+    <span class="ck">"TRA-ICU-0001"</span>: <span class="cn">true</span>
+  },
   <span class="ck">"pool_role_map"</span>: {                  <span class="ca">// ResourcePool.primary_role per pool in this group</span>
     <span class="ck">"TRA-SUR-0001"</span>: <span class="cs">"Surgeon"</span>,
     <span class="ck">"TRA-ICU-0001"</span>: <span class="cs">"ICU Nurse"</span>
@@ -421,19 +430,29 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
     }
   },
 
-  <span class="ck">"preferred_shifts"</span>: {},           <span class="ca">// always empty — reserved for future use</span>
-
-  <span class="ck">"previous_schedule"</span>: {            <span class="ca">// current calendar month's Rostering.employee_centric</span>
+  <span class="ck">"preferred_schedules"</span>: {          <span class="ca">// approved requests, one entry per day in the horizon</span>
     <span class="ck">"STAFF-JD-0001"</span>: {
-      <span class="ck">"2026-07-29"</span>: <span class="cs">"M"</span>,
-      <span class="ck">"2026-07-30"</span>: <span class="cs">"N"</span>,             <span class="ca">// shift alias — "O" means off</span>
-      <span class="ck">"2026-07-31"</span>: <span class="cs">"O"</span>
-    },
-    <span class="ck">"STAFF-AL-0002"</span>: {
-      <span class="ck">"2026-07-30"</span>: <span class="cs">"E"</span>,
-      <span class="ck">"2026-07-31"</span>: <span class="cs">"N"</span>
+      <span class="ck">"2026-08-04"</span>: { <span class="ck">"pool"</span>: <span class="cs">"TRA-SUR-0001"</span>, <span class="ck">"shift"</span>: <span class="cs">"N"</span>, <span class="ck">"day_of_request"</span>: <span class="cs">"2026-07-20"</span> },  <span class="ca">// preferred shift</span>
+      <span class="ck">"2026-08-10"</span>: { <span class="ck">"pool"</span>: <span class="cn">null</span>, <span class="ck">"shift"</span>: <span class="cs">"V"</span>, <span class="ck">"day_of_request"</span>: <span class="cs">"2026-07-02"</span> }             <span class="ca">// leave</span>
     }
-  }
+  },
+
+  <span class="ck">"assigned_schedules"</span>: {           <span class="ca">// already-planned roster: today → end of horizon, minus days with a preferred schedule</span>
+    <span class="ck">"STAFF-AL-0002"</span>: {
+      <span class="ck">"2026-08-01"</span>: { <span class="ck">"pool"</span>: <span class="cs">"TRA-ICU-0001"</span>, <span class="ck">"shift"</span>: <span class="cs">"N"</span> },
+      <span class="ck">"2026-08-02"</span>: { <span class="ck">"pool"</span>: <span class="cs">"TRA-SUR-0001"</span>, <span class="ck">"shift"</span>: <span class="cs">"E"</span> }
+    }
+  },
+
+  <span class="ck">"previous_schedules"</span>: {           <span class="ca">// Attendance: 3 × horizon days before start_date, never after today</span>
+    <span class="ck">"STAFF-JD-0001"</span>: {
+      <span class="ck">"2026-07-29"</span>: { <span class="ck">"pool"</span>: <span class="cs">"TRA-SUR-0001"</span>, <span class="ck">"shift"</span>: <span class="cs">"D"</span> },   <span class="ca">// PRESENT → shift alias</span>
+      <span class="ck">"2026-07-30"</span>: { <span class="ck">"pool"</span>: <span class="cs">"DayOff"</span>,       <span class="ck">"shift"</span>: <span class="cs">"V"</span> },   <span class="ca">// ABSENT + approved leave</span>
+      <span class="ck">"2026-07-31"</span>: { <span class="ck">"pool"</span>: <span class="cs">"DayOff"</span>,       <span class="ck">"shift"</span>: <span class="cs">"O"</span> }    <span class="ca">// ABSENT, no leave</span>
+    }                                      <span class="ca">// no attendance row → day left out</span>
+  },
+
+  <span class="ck">"weighted_constraints"</span>: { <span class="ca">// config/schedulingConfig.ts</span> … }
 }</pre>
   </div>
 </section>
@@ -447,14 +466,16 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
     <thead><tr><th>Field</th><th>Source</th><th>Logic</th></tr></thead>
     <tbody>
       <tr><td class="fn">start_date</td><td>Computed</td><td><strong>Cron / manual:</strong> First day of next calendar month, counted from today in <code>APP_TIMEZONE</code>.<br><strong>Dirty trigger:</strong> Today's date in <code>APP_TIMEZONE</code> (<code>appToday()</code>).</td></tr>
-      <tr><td class="fn">horizon</td><td>Computed</td><td><strong>Cron / manual:</strong> Day count in next month (28–31), derived as day 0 of month+2.<br><strong>Dirty trigger:</strong> Remaining days in the current month including today — <code>lastDayOfMonth − today + 1</code>, today in <code>APP_TIMEZONE</code>.</td></tr>
+      <tr><td class="fn">horizon</td><td>Computed</td><td><strong>Cron / manual:</strong> Day count in next month (28–31), derived as day 0 of month+2.<br><strong>Dirty trigger:</strong> From today to the last day of next month, inclusive (today in <code>APP_TIMEZONE</code>).</td></tr>
+      <tr><td class="fn">pool_demand_hard</td><td><code>ResourcePool.demand_hard</code></td><td>Only pools in this group, <code>{pool_id: true|false}</code>. <code>true</code> (default for every pool): the solver must meet the pool's <code>shift_requirements</code> exactly. <code>false</code>: demand is a soft target. Set with <code>demand_hard</code> on <code>POST</code>/<code>PUT /api/pools</code>.</td></tr>
       <tr><td class="fn">pool_role_map</td><td><code>ResourcePool.primary_role</code></td><td>Only pools in this group. The solver uses these role names to label shift assignment outputs.</td></tr>
-      <tr><td class="fn">employee_profiles[id].roles_distribution</td><td><code>Staff.role_distribution</code></td><td>Fraction of time per role. If a role has no entry, <code>1/numRoles</code> is used (uniform). Only roles listed in <code>Staff.roles</code> are included.</td></tr>
+      <tr><td class="fn">employee_profiles[id].roles_distribution</td><td><code>Staff.role_distribution</code></td><td>Fraction of time per role. If a role has no entry, <code>1/numRoles</code> is used (uniform). Only roles listed in <code>Staff.roles</code> are included. Pools whose <code>primary_role</code> isn't in the staff member's roles are dropped from their <code>pools</code> (the solver would fail with a KeyError); staff left with no pool are left out of the payload, and pools nobody can work are left out of <code>pool_role_map</code>, <code>pool_demand_hard</code> and <code>shift_requirements</code>. Each drop is logged as a warning.</td></tr>
       <tr><td class="fn">employee_profiles[id].pools</td><td><code>Staff.pool_assignments</code></td><td>Filtered to only pool IDs in this group. An employee in pools across two groups contributes only the relevant IDs here.</td></tr>
       <tr><td class="fn">employee_profiles[id].weekly_template</td><td><code>Staff.weekly_template</code></td><td><span class="badge ba">static only</span> Role-based shape: <code>{day: [{start, end, role}]}</code>. Empty array = off. Only included when the employee is on a STATIC contract AND the field is non-empty.</td></tr>
       <tr><td class="fn">contracts[id]</td><td><code>Contract</code> + <code>ForbiddenPattern</code></td><td><span class="badge bs">dynamic</span> Array of constraint objects built from <code>schedulingRules</code> (name→snake_case, mode→hard) + <code>assignmentLimits</code> (adds <code>value</code>) + global <code>ForbiddenPattern.forbidden_patterns</code> entries that have a <code>pattern</code> field. <span class="badge ba">static</span> Always <code>null</code>. All org contracts included, not just the group's.</td></tr>
       <tr><td class="fn">shift_requirements[pool_id][alias]</td><td><code>PoolDemandConfig.demand_matrix</code></td><td>Shift name converted to alias via org Shift catalog (<code>shiftNameToAliasMap</code>). Falls back to shift name if no alias. Pools with no employees in the group or no demand config are omitted.</td></tr>
-      <tr><td class="fn">previous_schedule[staff_id][date]</td><td><code>Rostering.employee_centric</code></td><td>Fetched by <code>findUnique</code> on composite key <code>(org_id, year, month = today in APP_TIMEZONE)</code> — the <em>current</em> calendar month, not the most recent row. Gives the solver visibility into carry-over rest constraints (e.g. night shift on July 31 blocking Aug 1 morning).</td></tr>
+      <tr><td class="fn">assigned_schedules[staff_id][date]</td><td><code>Rostering.employee_centric</code> (every month row the horizon touches)</td><td>The already-planned, not yet worked roster: <code>{pool, shift}</code> for each stored day from <code>start_date</code> (never before today in <code>APP_TIMEZONE</code>) to the last day of the horizon. A horizon that spans two months (dirty trigger: today → end of next month) reads both months. Only this group's staff. A day covered by an approved request is left out, so the request in <code>preferred_schedules</code> wins.</td></tr>
+      <tr><td class="fn">previous_schedules[staff_id][date]</td><td><code>Attendance</code> (real history)</td><td>The 3 × <code>horizon</code> days before <code>start_date</code> (the solver's look-back), never after today in <code>APP_TIMEZONE</code>. Per staff member and day: PRESENT → <code>{pool, shift alias}</code>, the latest-starting shift if there are several; pool = the stored roster's pool for that day, else the staff member's first pool. Only ABSENT → <code>{pool: "DayOff", shift: "V"}</code> when an approved LEAVE covers the day, else <code>"O"</code>. No attendance row → the day is left out. Only this group's staff.</td></tr>
     </tbody>
   </table>
 </section>
@@ -463,26 +484,19 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
 <section id="sched-ws">
   <div class="sec-badge sched">● Scheduling</div>
   <h2 class="sec-title">WebSocket Flow</h2>
-  <p class="sec-lead">The payload is wrapped in a <code>{data, config}</code> envelope before being sent. Groups are dispatched serially — one group at a time.</p>
+  <p class="sec-lead">The new solver (<code>hospital_optimizations</code>, <code>WS /roster/</code>) takes the payload itself — no <code>{data, config}</code> envelope. It answers once per connection and then closes, so groups are dispatched serially, each on a fresh connection.</p>
 
   <div class="code-wrap">
-    <div class="code-bar"><span class="code-bar-label">Full WS message (JSON.stringify)</span><span class="code-bar-tag">JSON</span></div>
-<pre>{
-  <span class="ck">"data"</span>: { <span class="cm">/* payload above */</span> },
+    <div class="code-bar"><span class="code-bar-label">Sent: JSON.stringify(payload)</span><span class="code-bar-tag">JSON</span></div>
+<pre>{ <span class="ck">"start_date"</span>: <span class="cs">"2026-12-30"</span>, <span class="ck">"horizon"</span>: <span class="cn">33</span>, <span class="ck">"pool_demand_hard"</span>: {…}, … , <span class="ck">"swap_requests"</span>: [] }   <span class="ca">// payload above, raw</span></pre>
+  </div>
 
-  <span class="ck">"config"</span>: {                        <span class="ca">// hardcoded in schedulingProcessManager.ts</span>
-    <span class="ck">"initialization"</span>: { <span class="ck">"strategy"</span>: <span class="cs">"random"</span> },
-    <span class="ck">"search"</span>: {
-      <span class="ck">"max_iterations"</span>: <span class="cn">100000</span>,
-      <span class="ck">"max_minutes"</span>: <span class="cn">5</span>,           <span class="ca">// solver hard stop</span>
-      <span class="ck">"tabu_tenure"</span>: <span class="cn">500</span>,
-      <span class="ck">"restart_strategy"</span>: <span class="cs">"adaptive_sigmoid"</span>,
-      <span class="ck">"initial_temp"</span>: <span class="cn">50.0</span>, <span class="ck">"min_temp"</span>: <span class="cn">0.05</span>, <span class="ck">"annealing_duration"</span>: <span class="cn">500</span>
-    },
-    <span class="ck">"moves"</span>: { <span class="ck">"n_samples"</span>: <span class="cn">3</span>, <span class="ck">"max_operations"</span>: <span class="cn">9</span>, <span class="ck">"max_block_size"</span>: <span class="cn">35</span> },
-    <span class="ck">"logging"</span>: { <span class="ck">"log_interval"</span>: <span class="cn">500</span>, <span class="ck">"print_interval"</span>: <span class="cn">5000</span> }
-  }
-}</pre>
+  <div class="code-wrap">
+    <div class="code-bar"><span class="code-bar-label">Received</span><span class="code-bar-tag">JSON</span></div>
+<pre>{ <span class="ck">"status"</span>: <span class="cs">"completed"</span>,
+  <span class="ck">"result"</span>: <span class="cs">"{\"status\": \"OPTIMAL\", \"roaster\": {\"employee_centric\": …, \"pool_centric\": …, \"date_centric\": …}}"</span> }   <span class="ca">// result is a JSON string</span>
+
+{ <span class="ck">"status"</span>: <span class="cs">"error"</span>, <span class="ck">"message"</span>: <span class="cs">"Roster model failed: INFEASIBLE"</span> }</pre>
   </div>
 
   <div class="flow">
@@ -490,28 +504,28 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
       <div class="flow-spine"><div class="flow-dot" style="background:var(--sched)"></div><div class="flow-line"></div></div>
       <div class="flow-body">
         <div class="flow-label">Connect to WEBSOCKET_URL_ROSTER</div>
-        <div class="flow-desc">Single persistent connection. On <code>open</code>, calls <code>sendNext()</code> for group index 0.</div>
+        <div class="flow-desc">On <code>open</code>, calls <code>sendNext()</code> for the current group. The solver closes after each answer; the close handler reconnects for the next group.</div>
       </div>
     </div>
     <div class="flow-step">
       <div class="flow-spine"><div class="flow-dot" style="background:var(--sched)"></div><div class="flow-line"></div></div>
       <div class="flow-body">
-        <div class="flow-label">Send <code>JSON.stringify({data, config})</code> → start 60 s timeout</div>
-        <div class="flow-desc">If no response within 60 s, fails the entire run.</div>
+        <div class="flow-label">Send <code>JSON.stringify(payload)</code> → start 10 min timeout</div>
+        <div class="flow-desc">If no response within 10 minutes, fails the entire run.</div>
       </div>
     </div>
     <div class="flow-step">
       <div class="flow-spine"><div class="flow-dot" style="background:var(--amber)"></div><div class="flow-line"></div></div>
       <div class="flow-body">
         <div class="flow-label"><code>status: "progress"</code> → log &amp; keep waiting</div>
-        <div class="flow-desc">Clears and resets the timeout. Logs <code>data.progress_pct</code>.</div>
+        <div class="flow-desc">Clears and resets the timeout. The new solver doesn't send progress messages; still handled.</div>
       </div>
     </div>
     <div class="flow-step">
       <div class="flow-spine"><div class="flow-dot" style="background:var(--plan)"></div><div class="flow-line"></div></div>
       <div class="flow-body">
-        <div class="flow-label"><code>status: "completed"</code> → merge DB, send next group</div>
-        <div class="flow-desc">Extracts year/month from first date key in <code>employee_centric</code> (fallback: <code>pool_centric</code> → <code>date_centric</code>). Upserts Rostering row. Increments group index, calls <code>sendNext()</code>. If last group: closes connection.</div>
+        <div class="flow-label"><code>status: "completed"</code> → accumulate, next group</div>
+        <div class="flow-desc"><code>JSON.parse</code>s the message, then the <code>result</code> string, and takes <code>roaster.{employee_centric, pool_centric, date_centric}</code> (<code>extractRosterSolution</code>; the old <code>solutions</code> shape is still read). Adds it to the in-memory result and moves to the next group. After the last group, saves one Rostering row per month (see Post-run cleanup).</div>
       </div>
     </div>
     <div class="flow-step">
@@ -532,7 +546,7 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
       <div class="flow-spine"><div class="flow-dot" style="background:var(--plan)"></div></div>
       <div class="flow-body">
         <div class="flow-label">All groups done → completion hook → <code>isProcessRunning = false</code></div>
-        <div class="flow-desc">Fires <code>schedulingCompletionHook(orgId, success)</code> registered by <code>schedulingAutoTrigger.ts</code>. Hook resets dirty counter, checks for follow-up runs.</div>
+        <div class="flow-desc">Fires <code>schedulingCompletionHook(orgId, success)</code> registered by <code>schedulingAutoTrigger.ts</code>. On failure the hook puts the run's pools back into the dirty set; then it starts the next org with dirty pools, if any.</div>
       </div>
     </div>
   </div>
@@ -926,7 +940,7 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
 <section id="diff">
   <div class="sec-badge diff">● Comparison</div>
   <h2 class="sec-title">Scheduling vs Planning — Side-by-Side</h2>
-  <p class="sec-lead">Both pipelines share the same architectural pattern (dirty counter, serial WebSocket dispatch, completion hook) but differ in every domain-specific detail.</p>
+  <p class="sec-lead">Both pipelines share the same architectural pattern (in-memory dirty tracking — dirty pools for scheduling, a dirty counter for planning — serial WebSocket dispatch, completion hook) but differ in every domain-specific detail.</p>
 
   <div style="overflow-x:auto;">
   <table class="diff-table">
@@ -940,16 +954,16 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
     <tbody>
       <tr><td>HTTP trigger</td><td><code>POST /api/rostering</code></td><td><code>POST /api/planning</code></td></tr>
       <tr><td>Cron trigger</td><td>Daily 00:10 (<code>APP_TIMEZONE</code>), matching <code>GlobalSettings.schedule_date</code></td><td>None — event-driven only</td></tr>
-      <tr><td>Dirty trigger sources</td><td>Contract (create/update/delete), Staff (create/update/delete), Pools (create/update/updateDemand — no delete trigger)</td><td>Surgery, ResourcePool, Staff, GlobalSettings create/update/delete</td></tr>
+      <tr><td>Dirty trigger sources</td><td>Pool-scoped: Staff (create/update/delete → their pools), Pools (create/update/updateDemand → that pool), Contract (create/update/delete → its staff's pools), approved leave / auto-approved preferred shift (→ the staff's pools). Only the groups containing dirty pools are re-rostered.</td><td>Surgery, ResourcePool, Staff, GlobalSettings create/update/delete</td></tr>
       <tr><td>Lock variable</td><td><code>isProcessRunning</code></td><td><code>isPlanningRunning</code> (set synchronously before first await)</td></tr>
       <tr><td>Concurrent with other pipeline?</td><td colspan="2" style="color:var(--text);text-align:center;">Yes — the two locks are independent; both can run at the same time</td></tr>
-      <tr><td>Grouping unit</td><td>Pool group (union-find over shared employees)</td><td>Department</td></tr>
+      <tr><td>Grouping unit</td><td>Pool group (same department + ward, merged where staff are shared)</td><td>Department</td></tr>
       <tr><td>Skip condition</td><td>&lt; 2 dynamic-contract employees in the group</td><td>No eligible surgeries in the department</td></tr>
       <tr><td>Post-run cleanup</td><td>After the last group completes: delete the previous single result row for this org+month, then insert a fresh row with the fully accumulated data</td><td>None</td></tr>
-      <tr><td>Target period</td><td><strong>Cron/manual:</strong> next full calendar month. <strong>Dirty trigger:</strong> today through end of current month</td><td>Today + <code>horizon×2</code> days from <code>execution_datetime</code></td></tr>
+      <tr><td>Target period</td><td><strong>Cron/manual:</strong> next full calendar month. <strong>Dirty trigger:</strong> today through end of next month</td><td>Today + <code>horizon×2</code> days from <code>execution_datetime</code></td></tr>
       <tr><td>WebSocket env var</td><td><code>WEBSOCKET_URL_ROSTER</code></td><td>Three URLs: <code>WEBSOCKET_URL_PLANNING_FEASIBILITY</code> (phase 1), <code>WEBSOCKET_URL_PLANNING_SINGLE</code> (phase 2, 1 surgery), <code>WEBSOCKET_URL_PLANNING</code> (phase 2, 2+ surgeries)</td></tr>
       <tr><td>Connection pattern</td><td>One persistent connection reused for all groups</td><td>Fresh connection per call (<code>sendSinglePayload</code>) — one per department per phase, closed after response</td></tr>
-      <tr><td>Message format</td><td><code>{"data": payload, "config": {...}}</code></td><td>Feasibility: <code>{"data": payload}</code>. Planning: <code>{"data": payload, "config": PLANNING_SEARCH_CONFIG}</code></td></tr>
+      <tr><td>Message format</td><td>Raw payload (no wrapper)</td><td>Feasibility: <code>{"data": payload}</code>. Planning: <code>{"data": payload, "config": PLANNING_SEARCH_CONFIG}</code></td></tr>
       <tr><td>Config block</td><td>Hardcoded solver tuning (tabu search params)</td><td>Three algorithm blocks: <code>simulated_annealing</code>, <code>tabu_search</code>, <code>adaptive_search</code> — required by planning endpoints, forbidden on feasibility</td></tr>
       <tr><td>WS timeout per item</td><td>60 s per group</td><td>60 s per call (feasibility or planning)</td></tr>
       <tr><td>Reconnect policy</td><td>5 attempts × 500 ms</td><td>None — one attempt per call; errors skip the department</td></tr>
@@ -959,7 +973,7 @@ Group B → pools [<span class="cs">"CARD-SUR-0001"</span>]                → 1
       <tr><td>DB result table</td><td><code>Rostering</code> (keyed by org+year+month)</td><td><code>surgery_plan_results</code> (keyed by <code>surgery_id</code>)</td></tr>
       <tr><td>Poll state endpoint</td><td><code>GET /api/process-state</code></td><td><code>GET /api/planning-state</code></td></tr>
       <tr><td>Read results</td><td><code>GET /api/rosterings?view=…</code></td><td><code>GET /api/surgery-plans?orgId=&lt;id&gt;</code> · <code>GET /api/surgery-plans/:surgery_id</code></td></tr>
-      <tr><td>Message parsed with</td><td><code>eval(`(${rawMessage})`)</code></td><td><code>eval(`(${rawMessage})`)</code></td></tr>
+      <tr><td>Message parsed with</td><td><code>JSON.parse</code> (then the <code>result</code> string)</td><td><code>eval(`(${rawMessage})`)</code></td></tr>
     </tbody>
   </table>
   </div>

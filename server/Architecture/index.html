@@ -412,7 +412,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     </div>
     <div class="fcard" style="--c:var(--out)">
       <h3>Rostering <small>/api/rostering · /rosterings</small></h3>
-      <p>Builds next month's staff roster: pools that share staff are grouped and solved together.</p>
+      <p>Builds next month's staff roster: pools are grouped by department + ward, and groups that share staff are merged and solved together.</p>
       <ul>
         <li>Results merged into one row per org + month (employee / pool / date views).</li>
         <li>Read with <code>GET /api/rosterings?view=…</code>; progress at <code>/api/process-state</code>.</li>
@@ -501,7 +501,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <div class="job" style="--c:var(--dept)">
       <div class="when">every 10 s</div>
       <h4>Rostering auto-trigger</h4>
-      <p>If an org has unsaved changes (staff, contract, pool, approved request) and no run is going, it starts one. Changes are only cleared after a successful run. Approved swaps don't start a run.</p>
+      <p>Pool-scoped: each change (staff, contract, pool, approved request) marks only the pools it touches. When no run is going, it re-rosters just the groups containing those pools and merges the result; other groups keep their roster. A change that touches no pool starts nothing; a failed run puts its pools back. Approved swaps don't start a run.</p>
       <span class="src">services/schedulingAutoTrigger.ts</span>
     </div>
     <div class="job off" style="--c:var(--surg)">
@@ -535,7 +535,8 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <tr><td>Surgery create / update / delete</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
       <tr><td>Renewable resource changes</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
       <tr><td>Global settings upsert</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
-      <tr><td>Attendance, wards, leave types, other catalogs</td><td class="no">—</td><td class="no">—</td><td>Not sent to any solver</td></tr>
+      <tr><td>Attendance</td><td class="no">—</td><td class="no">—</td><td>Doesn't trigger a run; read by the next roster run as history (<code>previous_schedules</code>)</td></tr>
+      <tr><td>Wards, leave types, other catalogs</td><td class="no">—</td><td class="no">—</td><td>Not sent to any solver</td></tr>
     </tbody>
   </table>
   </div>
@@ -570,7 +571,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
   </div>
   <div class="gaps">
     <div class="gap"><strong>One run at a time.</strong> A single in-process lock covers rostering for the whole server, and another covers planning. Progress is in memory and lost on restart.</div>
-    <div class="gap"><strong>Solver replies are trusted.</strong> The rostering manager parses WebSocket messages with <code>eval()</code>.</div>
+    <div class="gap"><strong>Solver replies are trusted.</strong> The rostering manager now uses <code>JSON.parse</code>, but the surgery-planning manager still parses WebSocket messages with <code>eval()</code>.</div>
     <div class="gap"><strong>Soft references.</strong> <code>Staff.contract_id</code>, <code>pool_assignments</code> and role names aren't foreign keys; stale references are possible.</div>
     <div class="gap"><strong>Tenant isolation is manual.</strong> Controllers must filter by <code>organization_id</code> themselves; the path org check only covers numeric ids of some areas.</div>
     <div class="gap"><strong>Planning auto-trigger is off.</strong> Planning only runs on <code>POST /api/planning</code> until it is re-enabled in <code>server.ts</code>.</div>
@@ -608,8 +609,8 @@ const WF = {
   },
   'wf-roster': {
     steps: [
-      ['Trigger', 'cron · auto-trigger · POST /api/rostering', 'schedule_date reached, data changed, a swap approved, or a manual call.', 'var(--dept)'],
-      ['Prepare', 'Group pools', 'Pools that share staff are grouped (union-find); groups with fewer than 2 dynamic-contract staff are skipped.', 'var(--hr)'],
+      ['Trigger', 'cron · auto-trigger · POST /api/rostering', 'schedule_date reached (all groups), a change to a pool\'s staff/demand/contract (only that pool\'s group), or a manual call (all groups). Approved swaps don\'t re-run: they are applied in the stored roster.', 'var(--dept)'],
+      ['Prepare', 'Group pools', 'Pools are grouped by department + ward, then groups that share staff are merged (union-find); staff keep only pools whose role they have (no pool left → left out); groups with fewer than 2 dynamic-contract staff are skipped.', 'var(--hr)'],
       ['Solve', 'WebSocket, one group at a time', 'Payload: employee profiles, contracts, shift requirements, pool-role map, previous schedule.', 'var(--out)'],
       ['Store', 'Rostering row', 'Merged per org + month into employee / pool / date views. Read via GET /api/rosterings.', 'var(--org)'],
     ],

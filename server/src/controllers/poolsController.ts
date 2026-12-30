@@ -30,6 +30,7 @@ const resourcePoolSchema = z.object({
   ward_id: z.number().int().positive().nullable().optional(), // optional; null clears it on update
   location: z.string().optional(),
   primary_role: z.string().optional(),
+  demand_hard: z.boolean().optional(), // default true: the solver must meet this pool's demand exactly
   static_pct: z.number().optional(),
   dynamic_pct: z.number().optional(),
   metadata: z.any().optional(),
@@ -84,6 +85,7 @@ export async function createPool(req: Request, res: Response) {
         ward: await resolveWardName(validatedData.ward_id),
         location: validatedData.location,
         primary_role: validatedData.primary_role,
+        demand_hard: validatedData.demand_hard ?? true,
         static_pct: validatedData.static_pct || 50,
         dynamic_pct: validatedData.dynamic_pct || 50,
         metadata: validatedData.metadata || {},
@@ -103,7 +105,7 @@ export async function createPool(req: Request, res: Response) {
     }
 
     markPlanningDirty(pool.organization_id);
-    markSchedulingDirty(pool.organization_id);
+    markSchedulingDirty(pool.organization_id, [pool.pool_id]);
     res.status(201).json({ success: true, data: { ...pool, pool_type: 'human_resource_pool' }, message: 'Pool created successfully' });
   } catch (err: any) {
     logger.error('Error creating pool:', err);
@@ -140,6 +142,7 @@ export async function getPools(req: Request, res: Response) {
         ward: p.ward,
         location: p.location,
         primary_role: p.primary_role,
+        demand_hard: p.demand_hard,
         total_members: totalMembers,
         weekly_hours: latestDemand?.weekly_hours || 0,
         static_pct: p.static_pct,
@@ -242,6 +245,7 @@ export async function updatePool(req: Request, res: Response) {
     }
     if (validatedData.location) updateData.location = validatedData.location;
     if (validatedData.primary_role) updateData.primary_role = validatedData.primary_role;
+    if (validatedData.demand_hard !== undefined) updateData.demand_hard = validatedData.demand_hard;
     if (validatedData.static_pct) updateData.static_pct = validatedData.static_pct;
     if (validatedData.dynamic_pct) updateData.dynamic_pct = validatedData.dynamic_pct;
     if (validatedData.metadata) updateData.metadata = validatedData.metadata;
@@ -252,7 +256,7 @@ export async function updatePool(req: Request, res: Response) {
     });
 
     markPlanningDirty(pool.organization_id);
-    markSchedulingDirty(pool.organization_id);
+    markSchedulingDirty(pool.organization_id, [pool.pool_id]);
     res.json({ success: true, data: { ...pool, pool_type: 'human_resource_pool' }, message: 'Pool updated successfully' });
   } catch (err: any) {
     logger.error('Error updating pool:', err);
@@ -319,7 +323,7 @@ export async function updatePoolDemand(req: Request, res: Response) {
     });
 
     markPlanningDirty(pool.organization_id);
-    markSchedulingDirty(pool.organization_id);
+    markSchedulingDirty(pool.organization_id, [pool.pool_id]);
     res.json({
       success: true,
       data: {

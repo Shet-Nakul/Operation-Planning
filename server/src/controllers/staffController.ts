@@ -6,7 +6,7 @@ import { generateStaffId } from '../utils/generateStaffId';
 import { resolveDepartmentName } from '../utils/resolveDepartmentName';
 import { resolveWardName, checkWardInOrganization } from '../utils/resolveWardName';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
-import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
+import { markSchedulingDirty, staffPoolIds } from '../services/schedulingAutoTrigger';
 import { provisionStaffUserSafe } from '../services/staffUserProvisioning';
 import { entitlementsForContract } from '../services/staffEntitlements';
 import { ContractSwitchPlan, leaveTypesByKey, planContractSwitch, prorateFirstGrant, recordEntitlementGrant } from '../services/entitlementPeriods';
@@ -169,7 +169,7 @@ export async function createStaff(req: Request, res: Response) {
     // The copied values are this period's entitlement; the first top-up is the next period.
     await recordEntitlementGrant(prisma, staff, staff.availableEntitlements as Record<string, number>);
     markPlanningDirty(staff.organization_id);
-    markSchedulingDirty(staff.organization_id);
+    markSchedulingDirty(staff.organization_id, staffPoolIds(staff));
     await provisionStaffUserSafe(staff);
     res.status(201).json({ success: true, data: staff, message: 'Staff member created successfully' });
   } catch (err: any) {
@@ -314,7 +314,7 @@ export async function updateStaff(req: Request, res: Response) {
     }
     
     markPlanningDirty(staff.organization_id);
-    markSchedulingDirty(staff.organization_id);
+    markSchedulingDirty(staff.organization_id, [...staffPoolIds(existingStaff), ...staffPoolIds(staff)]); // pools before and after
     await provisionStaffUserSafe(staff);
     res.json({ success: true, data: staff, message: 'Staff member updated successfully' });
   } catch (err: any) {
@@ -342,7 +342,7 @@ export async function deleteStaff(req: Request, res: Response) {
     });
 
     markPlanningDirty(existingStaff.organization_id);
-    markSchedulingDirty(existingStaff.organization_id);
+    markSchedulingDirty(existingStaff.organization_id, staffPoolIds(existingStaff));
     res.json({ success: true, message: 'Staff member deleted successfully' });
   } catch (err: any) {
     logger.error('Error in deleteStaff', err);

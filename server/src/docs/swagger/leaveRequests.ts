@@ -199,6 +199,7 @@ export const staffRequestsTag: OpenAPIV3.TagObject = {
     '| Take leave | `POST /api/staff-requests` | `request_category: "LEAVE"`, `leave_type_key` (see example *leave*) |\n' +
     '| List the shifts I can ask for | `GET /api/catalogs/shift?orgId=<org>` | use each ACTIVE row\'s `alias` as `shift` |\n' +
     '| Work a particular shift on some days | `POST /api/staff-requests` | `request_category: "SHIFT"`, `shift` = an `alias` from the Shift catalog (example *preferredShift*). Approved at once, days deducted |\n' +
+    '| Find who could swap with me (before requesting) | `POST /api/staff-requests/swap-feasibility` | `{ staff_id, date, shift }`: the solver lists colleagues and the rules each swap would break |\n' +
     '| Swap a shift with a colleague | `POST /api/staff-requests` | `request_category: "SHIFT"`, `shift` = my shift alias + `swap: { target_staff_id, preferred_shift }` (example *shiftSwap*) |\n' +
     '| See my own requests | `GET /api/staff-requests?staffId=<my staff id>` | add `&status=PENDING` for only open ones |\n' +
     '| See what I have to review (supervisor/admin) | `GET /api/staff-requests?status=PENDING` | rows with `can_review: true` are yours to decide |\n' +
@@ -764,6 +765,102 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
           },
         },
         400: { description: 'Organization context is required' },
+      },
+    },
+  },
+  '/api/staff-requests/swap-feasibility': {
+    post: {
+      tags: ['StaffRequests'],
+      summary: 'Check Which Colleagues Could Take a Shift Swap (before requesting it)',
+      description: [
+        'Call this **before** submitting a swap request. It asks the roster solver which colleagues could swap with the requester on that date, and what rules each option would break.',
+        '',
+        '**What the server does:**',
+        "1. Builds the roster payload for the requester's group only: their pools' department + ward group, merged with any group that shares staff (the same grouping as a roster run). The group is built even if it has fewer than 2 dynamic-contract staff.",
+        '2. Uses the same window as a run triggered by a data change: `start_date` = today (in `APP_TIMEZONE`), through the end of next month, or the end of the swap date\'s month if that is later. `assigned_schedules` = the planned roster, `previous_schedules` = attendance history.',
+        '3. Adds `swap_requests: [staff_id, date, shift]` and sends the payload (raw, not wrapped in `{data, config}`) to the solver\'s swap-scoring WebSocket, `WEBSOCKET_URL_ROSTER_SWAP` (e.g. `ws://127.0.0.1:8000/roster/swapping_score`).',
+        '4. Waits for the solver (default 120 s, `SWAP_FEASIBILITY_TIMEOUT_MS`) and returns its result.',
+        '',
+        '**Who can call it:** admins for anyone; other users only for their own staff profile. Nothing is saved.',
+        '',
+        '**Response:**',
+        '- `feasibility`: the solver result exactly as returned: `{candidate_staff_id: {candidate_staff_id: {rule: [is_hard, weight]}, requester_staff_id: {rule: [is_hard, weight]}}}`. A rule listed with `true` is a hard rule the swap would break; `false` is a soft rule.',
+        '- `candidates`: the same, as a list: `feasible` = no hard rule broken for either person, `soft_penalty` = sum of soft weights. Feasible first, then lowest penalty.',
+        '- `current_assignment`: the requester\'s planned pool and shift that day; `group_pools`: the pools in the payload; `swap_request`: what was sent.',
+        '',
+        'The solver only proposes colleagues who are planned on the wanted `shift` in the **same pool** that day.',
+      ].join('\n'),
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              required: ['staff_id', 'date', 'shift'],
+              additionalProperties: false,
+              properties: {
+                staff_id: { type: 'string', example: 'STAFF-0001', description: 'The requester (external staff id).' },
+                date: { type: 'string', format: 'date', example: '2027-01-10', description: 'The day to swap: today or later, and the requester must have a planned working shift that day.' },
+                shift: { type: 'string', example: 'N', description: "The shift the requester wants instead: an ACTIVE alias from the organization's Shift catalog (`GET /api/catalogs/shift`)." },
+              },
+            },
+            examples: {
+              wantNight: { summary: 'SWAP: I am on Day (D) on 10 Jan and want Night (N)', value: { staff_id: 'STAFF-0001', date: '2027-01-10', shift: 'N' } },
+            },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: 'The solver answered',
+          content: {
+            'application/json': {
+              example: {
+                success: true,
+                data: {
+                  swap_request: ['STAFF-0001', '2027-01-10', 'N'],
+                  current_assignment: { pool: 'TRA-SUR-0001', shift: 'D' },
+                  group_pools: ['TRA-SUR-0001', 'SUR-0011', 'OPE-THE-0008', 'CHA-NUR-0005'],
+                  candidates: [
+                    { staff_id: 'STAFF-0006', feasible: true, soft_penalty: 14,
+                      candidate: { hard_violations: [], soft_violations: [] },
+                      requester: { hard_violations: [], soft_violations: [{ name: 'late_followed_day', weight: 14 }] } },
+                    { staff_id: 'STAFF-0106', feasible: false, soft_penalty: 0,
+                      candidate: { hard_violations: [{ name: 'night_followed_day', weight: 35 }], soft_violations: [] },
+                      requester: { hard_violations: [], soft_violations: [] } },
+                  ],
+                  feasibility: {
+                    'STAFF-0006': { 'STAFF-0006': {}, 'STAFF-0001': { late_followed_day: [false, 14] } },
+                    'STAFF-0106': { 'STAFF-0106': { night_followed_day: [true, 35] }, 'STAFF-0001': {} },
+                  },
+                },
+              },
+            },
+          },
+        },
+        400: {
+          description: 'Invalid input',
+          content: { 'application/json': { examples: {
+            badShift: { summary: 'shift not in the catalog', value: { error: "shift must be one of the organization's shift aliases: D, E, L, N" } },
+            pastDate: { summary: 'date in the past', value: { error: 'date must be today or later (2026-12-28 in Asia/Kolkata)' } },
+            extraField: { summary: 'unknown field', value: { error: "body: Unrecognized key(s) in object: 'pool_id'" } },
+          } } },
+        },
+        403: { description: 'Not your staff profile', content: { 'application/json': { example: { error: 'You may only check swaps for your own staff profile' } } } },
+        404: { description: 'Unknown staff_id', content: { 'application/json': { example: { error: 'staff_id must reference a staff member in this organization' } } } },
+        409: {
+          description: 'Nothing to swap',
+          content: { 'application/json': { examples: {
+            noRoster: { summary: 'no planned roster that day', value: { error: 'There is no planned roster for STAFF-0001 on 2027-01-10 yet, so there is nothing to swap' } },
+            notWorking: { summary: 'requester is off that day', value: { error: 'STAFF-0001 is not working on 2027-01-10 (O); a swap needs a rostered working shift', current_assignment: { pool: 'DayOff', shift: 'O' } } },
+            sameShift: { summary: 'already on that shift', value: { error: 'STAFF-0001 is already on shift N on 2027-01-10', current_assignment: { pool: 'TRA-SUR-0001', shift: 'N' } } },
+            noPool: { summary: 'requester has no pool', value: { error: 'This staff member is not assigned to any pool, so there is no roster group to swap within' } },
+            roleMismatch: { summary: "requester lacks every pool's role", value: { error: "STAFF-0001 cannot be rostered: none of their pools' roles (TRA-SUR-0001: Senior Surgeon) is in their roles (Senior Staff Nurse, Charge Nurse, Preceptor)" } },
+          } } },
+        },
+        502: { description: 'The solver failed or could not be reached', content: { 'application/json': { example: { error: 'Solver error: 1 validation error for RawPayload ...' } } } },
+        503: { description: 'Not configured', content: { 'application/json': { example: { error: 'Swap feasibility is not configured: set WEBSOCKET_URL_ROSTER_SWAP' } } } },
+        504: { description: 'The solver did not answer in time', content: { 'application/json': { example: { error: 'The solver did not answer within 120s' } } } },
       },
     },
   },

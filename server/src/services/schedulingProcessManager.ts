@@ -1,10 +1,9 @@
 import WebSocket from 'ws';
 import logger from '../config/logger';
 import { prepareSchedulePayload, type ScheduleOptions } from './schedulingPayloadPreparer';
-import { mergeRosteringViews } from './rosteringMerge';
+import { mergeRosteringViews, splitRosteringViewsByMonth } from './rosteringMerge';
 import { processStore } from '../tmpMemory/processStore';
 import prisma from '../models/prisma';
-import { configurations } from '../config/schedulingConfig';
 
 let isProcessRunning = false;
 
@@ -63,6 +62,18 @@ export async function triggerProcess(
             message: 'Failed to start process'
         };
     }
+}
+
+/**
+ * New solver: `{status: "completed", result: "<JSON string {status, roaster: {employee_centric, pool_centric, date_centric}}>"}`.
+ * `result` may also arrive already parsed; the old `solutions` shape is still read so a stored/legacy reply doesn't crash.
+ */
+export function extractRosterSolution(response: any): any {
+    let result = response?.result;
+    if (typeof result === 'string') {
+        try { result = JSON.parse(result); } catch { result = undefined; }
+    }
+    return result?.roaster ?? result?.solutions ?? response?.roaster ?? response?.solutions ?? result ?? {};
 }
 
 function yearMonthFromDateKey(dateKey: string | undefined): { year: number; month: number } | null {
@@ -154,25 +165,29 @@ async function sendWebSocketPayload(
                 }
 
                 if (accYear && accMonth) {
-                    const year = accYear;
-                    const month = accMonth;
+                    const fallbackMonth = `${accYear}-${String(accMonth).padStart(2, '0')}`;
+                    const incomingAll = { employee_centric: accEmployeeCentric, pool_centric: accPoolCentric, date_centric: accDateCentric };
+                    // A run can span several months (a dirty run covers today → end of next month): every month gets its own row.
+                    const byMonth = splitRosteringViewsByMonth(incomingAll, fallbackMonth);
+                    if (!byMonth.size) byMonth.set(fallbackMonth, { employee_centric: {}, pool_centric: {}, date_centric: {} });
+                    const poolIds = [...new Set(payload.flatMap(item => Object.keys(item.pool_role_map ?? {})))];
                     try {
                         await prisma.$transaction(async tx => {
-                            const where = { organization_id_year_month: { organization_id: organizationId, year, month } };
-                            const existing = scoped ? await tx.rostering.findUnique({ where }) : null;
-                            const incoming = { employee_centric: accEmployeeCentric, pool_centric: accPoolCentric, date_centric: accDateCentric };
-                            const poolIds = [...new Set(payload.flatMap(item => Object.keys(item.pool_role_map)))];
-                            const views = existing ? mergeRosteringViews(existing, incoming, poolIds) : incoming;
-                            await tx.rostering.upsert({
-                                where,
-                                create: { organization_id: organizationId, year, month, ...views, stats: accStats ?? {} },
-                                update: { ...views, created_at: new Date(), ...(!existing ? { stats: accStats ?? {} } : {}) },
-                            });
+                            for (const [key, incoming] of [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+                                const [year, month] = key.split('-').map(Number);
+                                const where = { organization_id_year_month: { organization_id: organizationId, year, month } };
+                                const existing = scoped ? await tx.rostering.findUnique({ where }) : null;
+                                const views = existing ? mergeRosteringViews(existing, incoming, poolIds) : incoming;
+                                await tx.rostering.upsert({
+                                    where,
+                                    create: { organization_id: organizationId, year, month, ...views, stats: accStats ?? {} },
+                                    update: { ...views, created_at: new Date(), ...(!existing ? { stats: accStats ?? {} } : {}) },
+                                });
+                            }
                         });
                         logger.info('Rostering data saved to database (post-run)', {
                             processId,
-                            year: accYear,
-                            month: accMonth,
+                            months: [...byMonth.keys()].sort(),
                             employees: Object.keys(accEmployeeCentric).length,
                             pools: Object.keys(accPoolCentric).length
                         });
@@ -209,7 +224,7 @@ async function sendWebSocketPayload(
                     const rawMessage = message.toString();
                     let parsedResponse: any;
                     try {
-                        parsedResponse = eval(`(${rawMessage})`);
+                        parsedResponse = JSON.parse(rawMessage);
                         logger.debug('Parsed WebSocket Response', { processId, status: parsedResponse?.status });
                     } catch (error) {
                         logger.error('Failed to parse websocket response', { processId, rawMessage });
@@ -225,7 +240,7 @@ async function sendWebSocketPayload(
                     if (parsedResponse.status === 'completed') {
                         logger.info(`Completed response received for item ${currentIndex + 1}/${payload.length}`);
 
-                        const solutions = parsedResponse.solutions ?? parsedResponse.result?.solutions ?? parsedResponse;
+                        const solutions = extractRosterSolution(parsedResponse);
                         const newEmployeeCentric = solutions?.employee_centric || {};
                         const newPoolCentric = solutions?.pool_centric || {};
                         const newDateCentric = solutions?.date_centric || {};
@@ -302,10 +317,8 @@ async function sendWebSocketPayload(
                 const item = payload[currentIndex];
                 logger.info(`Sending ${currentIndex + 1}/${payload.length}`);
                 logger.debug('Schedule Payload', { item });
-                ws.send(JSON.stringify({
-                    data: item,
-                    config: configurations
-                }));
+                // New solver (hospital_optimizations, WS /roster/) takes the payload itself, no {data, config} envelope.
+                ws.send(JSON.stringify(item));
                 armResponseTimeout();
             }
 

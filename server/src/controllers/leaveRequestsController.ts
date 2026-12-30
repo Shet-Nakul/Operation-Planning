@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import prisma from '../models/prisma';
+import logger from '../config/logger';
 import { z } from 'zod';
 import { leaveEntitlementKeySchema } from '../utils/annualEntitlements';
 import { entitlementsForContract, planEntitlementDeduction, planPreferredShiftCharge, isPreferredShiftKey } from '../services/staffEntitlements';
@@ -7,10 +8,11 @@ import { pruneDepletedKeys } from '../services/entitlementPeriods';
 import { getOrgFilter, getResolvedOrgId } from '../utils/getOrgFilter';
 import { getRequestIdentity, resolveRequestSupervisors, resolveStaffRequestReviewers, requestReviewerIds, isValidRequestDate, resolveStaffUserIds, isSwapRequest, resolveSwapReviewers, swapVisibilityUserIds } from '../services/staffRequestWorkflow';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
-import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
+import { markSchedulingDirty, staffPoolIds } from '../services/schedulingAutoTrigger';
 import { getProcessState } from '../services/schedulingProcessManager';
 import { swapInRosterViews, datesBetween, datesByMonth } from '../services/rosterSwap';
 import { appTimeZone, appToday } from '../config/appTime';
+import { checkSwapFeasibility, SwapFeasibilityError, isFutureOrToday } from '../services/swapFeasibility';
 
 const staffRequestSchema = z.object({
   staff_id: z.string(),
@@ -251,7 +253,7 @@ export async function createStaffRequest(req: Request, res: Response) {
       if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
       // Approved now, so the next roster / plan run should pick it up.
       markPlanningDirty(organization_id);
-      markSchedulingDirty(organization_id);
+      markSchedulingDirty(organization_id, staffPoolIds(staff));
       return res.status(201).json({
         success: true,
         data: formatStaffRequest(outcome.created),
@@ -486,7 +488,7 @@ export async function updateStaffRequest(req: Request, res: Response) {
     const decidedRequest = await prisma.leaveShiftRequest.findUniqueOrThrow({ where: { id: existingRequest.id }, include: { staff: true, leave_type: true } });
     if (decision.status === 'APPROVED') {
       markPlanningDirty(existingRequest.organization_id);
-      markSchedulingDirty(existingRequest.organization_id);
+      markSchedulingDirty(existingRequest.organization_id, staffPoolIds(decidedRequest.staff));
     }
     return res.json({ success: true, data: formatStaffRequest(decidedRequest), message: 'Request decision saved' });
 
@@ -536,5 +538,53 @@ export async function getSupervisorTeam(req: Request, res: Response) {
     res.json({ success: true, data: { staff: team, own_staff: identity.ownStaff } });
   } catch {
     res.status(500).json({ error: 'Unable to load supervisor team' });
+  }
+}
+
+const swapFeasibilitySchema = z.object({
+  staff_id: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  shift: z.string().min(1),
+}).strict();
+
+/**
+ * POST /api/staff-requests/swap-feasibility: before a swap request is submitted, ask the
+ * roster solver which colleagues could take the requester's shift on that date.
+ */
+export async function checkSwapFeasibilityHandler(req: Request, res: Response) {
+  try {
+    const input = swapFeasibilitySchema.parse(req.body);
+    const organization_id = getResolvedOrgId(req);
+    if (!organization_id) return res.status(400).json({ error: 'Organization context is required' });
+    if (!isValidRequestDate(input.date)) return res.status(400).json({ error: 'date must be a valid calendar date' });
+    if (!isFutureOrToday(input.date)) {
+      return res.status(400).json({ error: `date must be today or later (${appToday().toISOString().slice(0, 10)} in ${appTimeZone()})` });
+    }
+    const activeShifts = await prisma.shift.findMany({ where: { organization_id, status: 'ACTIVE' } });
+    if (!activeShifts.some(s => s.alias === input.shift)) {
+      return res.status(400).json({ error: `shift must be one of the organization's shift aliases: ${activeShifts.map(s => s.alias).join(', ')}` });
+    }
+
+    const staff = await prisma.staff.findFirst({ where: { organization_id, staff_id: input.staff_id } });
+    if (!staff) return res.status(404).json({ error: 'staff_id must reference a staff member in this organization' });
+    const actor = (req as any).user;
+    if (actor.role !== 'ADMIN') {
+      const identity = await getRequestIdentity(actor.id, organization_id);
+      if (!identity.ownStaff.some(member => member.id === staff.id)) {
+        return res.status(403).json({ error: 'You may only check swaps for your own staff profile' });
+      }
+    }
+
+    const result = await checkSwapFeasibility(organization_id, { staffId: input.staff_id, date: input.date, shift: input.shift });
+    res.json({ success: true, data: result });
+  } catch (err: any) {
+    if (err.name === 'ZodError') {
+      return res.status(400).json({ error: err.issues.map((issue: any) => `${issue.path.join('.') || 'body'}: ${issue.message}`).join(', ') });
+    }
+    if (err instanceof SwapFeasibilityError) {
+      return res.status(err.status).json({ error: err.message, ...(err.details ?? {}) });
+    }
+    logger.error('Error checking swap feasibility:', err);
+    res.status(500).json({ error: 'Failed to check swap feasibility' });
   }
 }

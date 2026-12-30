@@ -38,6 +38,8 @@ RUN sed -i 's/\r$//' docker-entrypoint.sh \
  && chmod +x docker-entrypoint.sh
 
 ENV NODE_ENV=production
+# Hospital time zone for "today", crons and local times (override with -e APP_TIMEZONE=...)
+ENV APP_TIMEZONE=Asia/Kolkata
 EXPOSE 3000
 
 ENTRYPOINT ["./docker-entrypoint.sh"]

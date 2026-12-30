@@ -168,12 +168,12 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
 <div class="hero">
   <div class="eyebrow">System Reference · Start here</div>
   <h1>Hospital Scheduling API — <span>feature overview</span></h1>
-  <p>The backend manages a hospital's staff, contracts, leave, attendance, staffing pools, physical resources and surgery bookings. It doesn't solve schedules itself: it prepares payloads and streams them to two external solvers over WebSocket — one for the <strong>staff roster</strong>, one for <strong>surgery planning</strong> — and stores what comes back. Express + TypeScript + Prisma + PostgreSQL.</p>
+  <p>The backend manages a hospital's staff, contracts, leave, attendance, staffing pools, physical resources and surgery bookings. It doesn't solve schedules itself: it prepares payloads and streams them to external solvers over WebSocket — for the <strong>staff roster</strong> (and swap scoring), for <strong>bed allocation</strong> (staff to beds) and for <strong>surgery planning</strong> — and stores what comes back. Express + TypeScript + Prisma + PostgreSQL.</p>
   <div class="stats">
-    <div class="stat"><div class="stat-n" style="color:var(--org)">151</div><div class="stat-l">REST endpoints in 20 route groups</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--org)">159</div><div class="stat-l">REST endpoints in 20 route files</div></div>
     <div class="stat"><div class="stat-n" style="color:var(--cat)">14</div><div class="stat-l">catalogs under <code>/api/catalogs</code></div></div>
-    <div class="stat"><div class="stat-n" style="color:var(--out)">2</div><div class="stat-l">external solver pipelines</div></div>
-    <div class="stat"><div class="stat-n" style="color:var(--dept)">4</div><div class="stat-l">background jobs (1 disabled)</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--out)">3</div><div class="stat-l">external solver pipelines</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--dept)">5</div><div class="stat-l">background jobs (1 disabled)</div></div>
     <div class="stat"><div class="stat-n" style="color:var(--access)">4</div><div class="stat-l">roles: SUPERADMIN · ADMIN · USER · view-only</div></div>
   </div>
 </div>
@@ -189,7 +189,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     </div>
   </div>
   <div class="panel">
-    <svg class="map" viewBox="0 0 1100 470" width="1100" role="img" aria-label="System map: clients call the API, which uses PostgreSQL and two WebSocket solvers, with background jobs inside">
+    <svg class="map" viewBox="0 0 1100 500" width="1100" role="img" aria-label="System map: clients call the API, which uses PostgreSQL and three WebSocket solver services, with background jobs inside">
       <defs>
         <marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#2d3f58"/></marker>
         <marker id="ag" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#4ade80"/></marker>
@@ -214,7 +214,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <text class="t" x="34" y="217">Swagger UI</text><text class="s" x="34" y="234">/api-docs</text>
 
       <!-- api frame -->
-      <rect x="260" y="20" width="520" height="430" rx="10" fill="none" stroke="#2d3f58" stroke-dasharray="4,4"/>
+      <rect x="260" y="20" width="520" height="460" rx="10" fill="none" stroke="#2d3f58" stroke-dasharray="4,4"/>
       <text class="h" x="276" y="40">EXPRESS API · server/</text>
 
       <rect class="bx" x="280" y="56" width="140" height="48" rx="7"/>
@@ -230,29 +230,34 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <text class="s" x="294" y="168">staff · contracts · catalogs · leave &amp; requests · attendance</text>
       <text class="s" x="294" y="184">pools &amp; demand · resources · surgeries · users · orgs · logs</text>
       <text class="s" x="294" y="208">side effects →  markSchedulingDirty()  markPlanningDirty()</text>
-      <text class="s" x="294" y="224">                provisionStaffUser()   entitlement grant / deduct</text>
+      <text class="s" x="294" y="224">                provisionStaffUser()   entitlements   recordResourceEvents()</text>
       <text class="s" x="294" y="242">Prisma client (src/models/prisma.ts)</text>
       <path class="ln" d="M685,104 L685,122" marker-end="url(#a)"/>
 
-      <rect class="bx" x="280" y="276" width="230" height="62" rx="7" stroke="#4ade80"/>
-      <text class="t" x="294" y="298">Rostering process</text><text class="s" x="294" y="314">schedulingPayloadPreparer</text><text class="s" x="294" y="328">one job per pool group</text>
-      <rect class="bx" x="530" y="276" width="230" height="62" rx="7" stroke="#4ade80"/>
-      <text class="t" x="544" y="298">Planning process</text><text class="s" x="544" y="314">planningPayloadPreparer</text><text class="s" x="544" y="328">one job per department</text>
-      <path class="ln" d="M395,254 L395,272" marker-end="url(#a)"/>
-      <path class="ln" d="M645,254 L645,272" marker-end="url(#a)"/>
-
+      <rect class="bx" x="280" y="276" width="150" height="62" rx="7" stroke="#4ade80"/>
+      <text class="t" x="292" y="298">Rostering</text><text class="s" x="292" y="314">payload per pool group</text><text class="s" x="292" y="328">+ swap feasibility</text>
+      <rect class="bx" x="445" y="276" width="150" height="62" rx="7" stroke="#4ade80"/>
+      <text class="t" x="457" y="298">Bed allocation</text><text class="s" x="457" y="314">payload per dept+ward</text><text class="s" x="457" y="328">staff → beds</text>
+      <rect class="bx" x="610" y="276" width="150" height="62" rx="7" stroke="#4ade80"/>
+      <text class="t" x="622" y="298">Surgery planning</text><text class="s" x="622" y="314">payload per dept</text><text class="s" x="622" y="328">surgeries → slots</text>
+      <path class="ln" d="M355,254 L355,272" marker-end="url(#a)"/>
+      <path class="ln" d="M520,254 L520,272" marker-end="url(#a)"/>
+      <path class="ln" d="M685,254 L685,272" marker-end="url(#a)"/>
       <text class="h" x="280" y="364">BACKGROUND JOBS</text>
-      <rect class="bx" x="280" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
-      <text class="t" x="290" y="394">Accrual</text><text class="s" x="290" y="410">cron 00:01 IST</text><text class="s" x="290" y="424">+ at boot</text>
-      <rect class="bx" x="402" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
-      <text class="t" x="412" y="394">Roster cron</text><text class="s" x="412" y="410">00:10 IST</text><text class="s" x="412" y="424">schedule_date</text>
-      <rect class="bx" x="524" y="374" width="112" height="60" rx="7" stroke="#fbbf24"/>
-      <text class="t" x="534" y="394">Sched trigger</text><text class="s" x="534" y="410">every 10 s</text><text class="s" x="534" y="424">dirty + swaps</text>
-      <rect class="bx" x="646" y="374" width="114" height="60" rx="7" stroke="#f87171" stroke-dasharray="3,3"/>
-      <text class="t" x="656" y="394">Plan trigger</text><text class="s" x="656" y="410">every 5 s</text><text class="s" x="656" y="424" fill="#f87171">disabled</text>
-      <path d="M458,374 L420,342" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#ay)"/>
-      <path d="M580,374 L470,342" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#ay)"/>
-
+      <rect class="bx" x="280" y="374" width="88" height="62" rx="7" stroke="#fbbf24"/>
+      <text class="t" x="289" y="394">Accrual</text><text class="s" x="289" y="410">00:01 IST</text><text class="s" x="289" y="424">+ at boot</text>
+      <rect class="bx" x="378" y="374" width="88" height="62" rx="7" stroke="#fbbf24"/>
+      <text class="t" x="387" y="394">Roster cron</text><text class="s" x="387" y="410">00:10 IST</text><text class="s" x="387" y="424">schedule_date</text>
+      <rect class="bx" x="476" y="374" width="88" height="62" rx="7" stroke="#fbbf24"/>
+      <text class="t" x="485" y="394">Roster dirty</text><text class="s" x="485" y="410">every 10 s</text><text class="s" x="485" y="424">changed pools</text>
+      <rect class="bx" x="574" y="374" width="88" height="62" rx="7" stroke="#fbbf24"/>
+      <text class="t" x="583" y="394">Bed alloc</text><text class="s" x="583" y="410">every 10 s</text><text class="s" x="583" y="424">resource events</text>
+      <rect class="bx" x="672" y="374" width="88" height="62" rx="7" stroke="#f87171" stroke-dasharray="3,3"/>
+      <text class="t" x="681" y="394">Plan trigger</text><text class="s" x="681" y="410">every 5 s</text><text class="s" x="681" y="424" fill="#f87171">disabled</text>
+      <path d="M422,374 L380,342" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#ay)"/>
+      <path d="M520,374 L410,342" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#ay)"/>
+      <path d="M618,374 L540,342" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#ay)"/>
+      <text class="s" x="280" y="462">one run at a time per kind · trigger state in memory</text>
       <!-- client arrows -->
       <path class="ln" d="M200,76 L276,80" marker-end="url(#a)"/>
       <path class="ln" d="M200,148 C230,148 240,190 276,190" marker-end="url(#a)"/>
@@ -263,19 +268,21 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <text class="h" x="840" y="34">DATA &amp; SOLVERS</text>
       <rect class="bx" x="840" y="48" width="240" height="78" rx="7"/><rect x="840" y="48" width="240" height="3" rx="1" fill="#818cf8"/>
       <text class="t" x="854" y="73">PostgreSQL</text><text class="s" x="854" y="90">tenant = organization_id</text><text class="s" x="854" y="106">Prisma migrations in prisma/</text>
-      <rect class="bx" x="840" y="256" width="240" height="56" rx="7" stroke="#4ade80"/>
-      <text class="t" x="854" y="280">Rostering solver</text><text class="s" x="854" y="297">WEBSOCKET_URL_ROSTER</text>
-      <rect class="bx" x="840" y="330" width="240" height="56" rx="7" stroke="#4ade80"/>
-      <text class="t" x="854" y="354">Planning solver</text><text class="s" x="854" y="371">WEBSOCKET_URL_PLANNING</text>
-
+      <rect class="bx" x="840" y="226" width="240" height="62" rx="7" stroke="#4ade80"/>
+      <text class="t" x="854" y="248">Roster solver</text><text class="s" x="854" y="264">WEBSOCKET_URL_ROSTER</text><text class="s" x="854" y="278">…_ROSTER_SWAP (swap scores)</text>
+      <rect class="bx" x="840" y="300" width="240" height="56" rx="7" stroke="#4ade80"/>
+      <text class="t" x="854" y="324">Matching solver</text><text class="s" x="854" y="341">WEBSOCKET_URL_MATCHING</text>
+      <rect class="bx" x="840" y="368" width="240" height="56" rx="7" stroke="#4ade80"/>
+      <text class="t" x="854" y="392">Planning solver</text><text class="s" x="854" y="409">WEBSOCKET_URL_PLANNING</text>
       <path class="ln" d="M760,190 C800,190 800,90 836,90" marker-end="url(#a)"/>
       <text class="lb" x="790" y="140">SQL</text>
-      <path d="M510,290 C640,250 760,270 836,280" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ag)"/>
-      <path d="M760,320 C800,330 810,350 836,354" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ag)"/>
-      <text class="lb" x="784" y="248" fill="#4ade80">WS · one job at a time</text>
-      <text class="s" x="840" y="412">completed → Rostering table</text>
-      <text class="s" x="840" y="428">completed → SurgeryPlanResult</text>
-      <text class="s" x="840" y="444">            + Surgery status PLANNED</text>
+      <path d="M430,290 C600,230 760,250 836,256" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ag)"/>
+      <path d="M520,338 C520,352 560,354 640,354 C760,354 790,334 836,330" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ag)"/>
+      <path d="M760,328 C800,350 810,392 836,396" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ag)"/>
+      <text class="lb" x="800" y="214" fill="#4ade80">WS · one payload at a time</text>
+      <text class="s" x="840" y="446">roster → Rostering (row per month)</text>
+      <text class="s" x="840" y="460">beds → patient_allocations</text>
+      <text class="s" x="840" y="474">plan → SurgeryPlanResult</text>
     </svg>
     <div class="legend"><span><i></i>HTTP / in-process call</span><span><i class="ws"></i>WebSocket to an external solver</span><span><i class="jb"></i>background job starts a run</span></div>
   </div>
@@ -393,10 +400,12 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <h3>Physical resources <small>/api/resources · /non-renewable-resources</small></h3>
       <p>Reusable assets (beds, equipment) tracked per unit with reservations and pool health; consumable stock with minimum levels.</p>
       <ul>
-        <li>Units auto-created up to the pool's capacity.</li>
+        <li>Units auto-created up to the pool's capacity. Optional department text and <code>ward_id</code>.</li>
+        <li>Custom unit fields: the pool's <code>unit_fields</code> (e.g. <code>bed_id</code>, <code>acuity_score</code>, <code>patient_id</code>) define typed values each unit holds in <code>fields</code>.</li>
+        <li>Every add or update writes a change event (<code>resource_events</code>), readable per unit or pool with a date range.</li>
         <li>Separate from HR pools despite the similar name.</li>
       </ul>
-      <div class="tags"><span class="tag">renewableResourcesController</span></div>
+      <div class="tags"><span class="tag">renewableResourcesController</span><span class="tag">resourceEvents</span></div>
       <a class="more" href="data-model.html#L8">Resource details ↗</a>
     </div>
     <div class="fcard" style="--c:var(--surg)">
@@ -420,6 +429,18 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       </ul>
       <div class="tags"><span class="tag">schedulingProcessManager</span><span class="tag">rosteringMerge</span></div>
       <a class="more" href="payload-reference.html#sched-triggers">Rostering payload ↗</a>
+    </div>
+    <div class="fcard" style="--c:var(--phys)">
+      <h3>Bed allocation <small>/api/allocation</small></h3>
+      <p>Decides which on-duty staff member looks after which occupied bed, per time block, with the matching solver.</p>
+      <ul>
+        <li>One payload per department + ward: staff pools and bed pools that share both.</li>
+        <li>Beds = units with <code>fields.acuity_score</code>; staff = the stored roster of today and tomorrow with their <code>competency_score</code>.</li>
+        <li>Runs on <code>POST /api/allocation</code> and automatically after bed pool / unit changes, for the changed groups only.</li>
+        <li>Results saved per block in <code>patient_allocations</code>.</li>
+      </ul>
+      <div class="tags"><span class="tag new">new</span><span class="tag">allocationPayloadPreparer</span><span class="tag">allocationAutoTrigger</span></div>
+      <a class="more" href="payload-reference.html#alloc-payload">Allocation payload ↗</a>
     </div>
   </div>
 </section>
@@ -463,6 +484,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <button class="tab" role="tab" aria-selected="true" data-wf="wf-leave">Leave / shift request</button>
     <button class="tab" role="tab" aria-selected="false" data-wf="wf-swap">Shift swap</button>
     <button class="tab" role="tab" aria-selected="false" data-wf="wf-roster">Monthly roster</button>
+    <button class="tab" role="tab" aria-selected="false" data-wf="wf-alloc">Bed allocation</button>
     <button class="tab" role="tab" aria-selected="false" data-wf="wf-plan">Surgery planning</button>
     <button class="tab" role="tab" aria-selected="false" data-wf="wf-onboard">Onboarding staff</button>
   </div>
@@ -470,6 +492,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <div class="wf on" id="wf-leave"></div>
     <div class="wf" id="wf-swap"></div>
     <div class="wf" id="wf-roster"></div>
+    <div class="wf" id="wf-alloc"></div>
     <div class="wf" id="wf-plan"></div>
     <div class="wf" id="wf-onboard"></div>
   </div>
@@ -504,6 +527,12 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <p>Pool-scoped: each change (staff, contract, pool, approved request) marks only the pools it touches. When no run is going, it re-rosters just the groups containing those pools and merges the result; other groups keep their roster. A change that touches no pool starts nothing; a failed run puts its pools back. Approved swaps don't start a run.</p>
       <span class="src">services/schedulingAutoTrigger.ts</span>
     </div>
+    <div class="job" style="--c:var(--dept)">
+      <div class="when">every 10 s</div>
+      <h4>Bed allocation auto-trigger</h4>
+      <p>Every recorded resource event (bed pool, unit or reservation created or updated) marks that pool's department + ward group; a pool moved to another ward or department also marks the group it left. Once an org's marks have been quiet for 3 s, it allocates just those groups from now. One run at a time; a failed run puts its marks back. Off without <code>WEBSOCKET_URL_MATCHING</code>.</p>
+      <span class="src">services/allocationAutoTrigger.ts</span>
+    </div>
     <div class="job off" style="--c:var(--surg)">
       <div class="when">every 5 s <span class="badge-off">DISABLED</span></div>
       <h4>Planning auto-trigger</h4>
@@ -520,23 +549,24 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <div>
       <div class="sec-label" style="color:var(--out)">How it works</div>
       <div class="sec-title">What triggers re-solving</div>
-      <div class="sec-desc">Which successful writes mark an organization as needing a new roster or a new surgery plan.</div>
+      <div class="sec-desc">Which successful writes start a new roster, a new bed allocation or a new surgery plan.</div>
     </div>
   </div>
   <div class="panel" style="padding:6px 4px">
   <table class="rtable">
-    <thead><tr><th>Change</th><th>Rostering</th><th>Planning</th><th>Note</th></tr></thead>
+    <thead><tr><th>Change</th><th>Rostering</th><th>Bed allocation</th><th>Planning</th><th>Note</th></tr></thead>
     <tbody>
-      <tr><td>Staff create / update / delete</td><td class="yes">✓</td><td class="yes">✓</td><td>Includes contract and ward/department changes</td></tr>
-      <tr><td>Contract create / update / delete (<code>/api/contracts</code>)</td><td class="yes">✓</td><td class="no">—</td><td><code>/api/catalogs/contract</code> doesn't mark</td></tr>
-      <tr><td>HR pool create / update / demand</td><td class="yes">✓</td><td class="yes">✓</td><td></td></tr>
-      <tr><td>Staff request approved (leave / shift)</td><td class="yes">✓</td><td class="yes">✓</td><td>Rejections don't mark</td></tr>
-      <tr><td>Swap finally approved by admin</td><td class="no">—</td><td class="yes">✓</td><td>No rostering run: the two staff are swapped directly in the stored roster</td></tr>
-      <tr><td>Surgery create / update / delete</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
-      <tr><td>Renewable resource changes</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
-      <tr><td>Global settings upsert</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
-      <tr><td>Attendance</td><td class="no">—</td><td class="no">—</td><td>Doesn't trigger a run; read by the next roster run as history (<code>previous_schedules</code>)</td></tr>
-      <tr><td>Wards, leave types, other catalogs</td><td class="no">—</td><td class="no">—</td><td>Not sent to any solver</td></tr>
+      <tr><td>Staff create / update / delete</td><td class="yes">✓</td><td class="no">—</td><td class="yes">✓</td><td>Only the staff member's pools (before and after an update) are re-rostered</td></tr>
+      <tr><td>Contract create / update / delete (<code>/api/contracts</code>)</td><td class="yes">✓</td><td class="no">—</td><td class="no">—</td><td>Pools of the staff on that contract; <code>/api/catalogs/contract</code> doesn't mark</td></tr>
+      <tr><td>HR pool create / update / demand</td><td class="yes">✓</td><td class="no">—</td><td class="yes">✓</td><td>That pool's group</td></tr>
+      <tr><td>Staff request approved (leave / shift)</td><td class="yes">✓</td><td class="no">—</td><td class="yes">✓</td><td>The staff member's pools; rejections don't mark</td></tr>
+      <tr><td>Swap finally approved by admin</td><td class="no">—</td><td class="no">—</td><td class="yes">✓</td><td>No rostering run: the two staff are swapped directly in the stored roster</td></tr>
+      <tr><td>Surgery create / update / delete</td><td class="no">—</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
+      <tr><td>Bed pool / unit / reservation create or update (<code>/api/resources</code>)</td><td class="no">—</td><td class="yes">✓</td><td class="yes">✓</td><td>Only that pool's department + ward group (and the group a moved pool left), from now</td></tr>
+      <tr><td>Global settings upsert</td><td class="no">—</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
+      <tr><td>Attendance</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td>Doesn't trigger a run; read by the next roster run as history (<code>previous_schedules</code>)</td></tr>
+      <tr><td>A new roster, or staff competency / min / max</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td>Bed allocation isn't re-run; call <code>POST /api/allocation</code> or wait for the next bed change</td></tr>
+      <tr><td>Wards, leave types, other catalogs</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td>Not sent to any solver</td></tr>
     </tbody>
   </table>
   </div>
@@ -570,7 +600,9 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     </div>
   </div>
   <div class="gaps">
-    <div class="gap"><strong>One run at a time.</strong> A single in-process lock covers rostering for the whole server, and another covers planning. Progress is in memory and lost on restart.</div>
+    <div class="gap"><strong>One run at a time.</strong> A single in-process lock covers rostering for the whole server, another covers bed allocation and another planning. Progress and trigger marks are in memory and lost on restart.</div>
+    <div class="gap"><strong>Bed allocation follows bed changes only.</strong> A new roster or a change to staff <code>competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code> doesn't re-allocate; the next bed change or <code>POST /api/allocation</code> does.</div>
+    <div class="gap"><strong>Matching solver workarounds.</strong> The server turns off <code>skill_shortage</code>/<code>skill_surplus</code> when someone on duty is below a bed's acuity, <code>continuity</code> with no block in the 8 h before the start, and moves the start 1 min when a block ends exactly there, because the solver fails otherwise. Each is listed in <code>warnings</code>.</div>
     <div class="gap"><strong>Solver replies are trusted.</strong> The rostering manager now uses <code>JSON.parse</code>, but the surgery-planning manager still parses WebSocket messages with <code>eval()</code>.</div>
     <div class="gap"><strong>Soft references.</strong> <code>Staff.contract_id</code>, <code>pool_assignments</code> and role names aren't foreign keys; stale references are possible.</div>
     <div class="gap"><strong>Tenant isolation is manual.</strong> Controllers must filter by <code>organization_id</code> themselves; the path org check only covers numeric ids of some areas.</div>
@@ -594,7 +626,7 @@ const WF = {
       ['Server', 'Preferred shift: auto-approve', 'start_date ≥ day after tomorrow; shift is an ACTIVE catalog alias; a yearly/monthly …PreferredShifts key with enough left. All pass → APPROVED and days deducted under a row lock. Else 400/409, nothing saved.', 'var(--phys)'],
       ['Supervisor', 'PUT /api/staff-requests/{id}', 'Leave only. Body {status}. APPROVED or REJECTED; either is final.', 'var(--access)'],
       ['Server', 'Deduct leave balance', 'Inclusive day count from the leave type\'s key, under a row lock. Not enough → 409, nothing changes.', 'var(--phys)'],
-      ['Server', 'Mark dirty', 'Rostering and planning are re-run for the org on the next trigger tick.', 'var(--out)'],
+      ['Server', 'Mark dirty', 'The staff member\'s pools are marked: the next rostering tick re-rosters only their groups. Planning is marked too.', 'var(--out)'],
     ],
     note: '<strong>Recorded:</strong> the outcome is in <code>metadata.entitlement_deduction</code>. A leave type whose key isn\'t in the staff balance is approved without a deduction. Details: <a href="entitlements-and-leave.html">Entitlements &amp; Leave</a>.'
   },
@@ -611,10 +643,20 @@ const WF = {
     steps: [
       ['Trigger', 'cron · auto-trigger · POST /api/rostering', 'schedule_date reached (all groups), a change to a pool\'s staff/demand/contract (only that pool\'s group), or a manual call (all groups). Approved swaps don\'t re-run: they are applied in the stored roster.', 'var(--dept)'],
       ['Prepare', 'Group pools', 'Pools are grouped by department + ward, then groups that share staff are merged (union-find); staff keep only pools whose role they have (no pool left → left out); groups with fewer than 2 dynamic-contract staff are skipped.', 'var(--hr)'],
-      ['Solve', 'WebSocket, one group at a time', 'Payload: employee profiles, contracts, shift requirements, pool-role map, previous schedule.', 'var(--out)'],
-      ['Store', 'Rostering row', 'Merged per org + month into employee / pool / date views. Read via GET /api/rosterings.', 'var(--org)'],
+      ['Solve', 'WebSocket, one group at a time', 'Raw payload: employee profiles, contracts, shift requirements, pool-role map, pool_demand_hard, preferred / assigned schedules, attendance history (previous_schedules), weights.', 'var(--out)'],
+      ['Store', 'Rostering rows', 'Split by month, one row per org + month (employee / pool / date views). A full run replaces those rows; a dirty run merges only its pools. Read via GET /api/rosterings.', 'var(--org)'],
     ],
     note: '<strong>Watch:</strong> <code>GET /api/process-state</code>. Payload fields: <a href="payload-reference.html#sched-payload">Payload Reference</a>.'
+  },
+  'wf-alloc': {
+    steps: [
+      ['Trigger', 'POST /api/allocation · resource change', 'A manual call (every group, or filtered by department_id / ward_id), or a recorded bed pool / unit / reservation change (only that pool\'s department + ward group, about 10 s later).', 'var(--dept)'],
+      ['Prepare', 'One payload per department + ward', 'Beds with an acuity_score, the roster of the group\'s staff pools for today and tomorrow, staff competency / min / max, catalog shift times, the last 2 days\' saved results (previous) and unfinished saved results (allocated).', 'var(--hr)'],
+      ['Check', 'Refuse what the solver can\'t do', 'A block with nobody on duty, or a bed nobody on duty is qualified for, skips the group with its problems. Solver workarounds are applied and listed in warnings.', 'var(--access)'],
+      ['Solve', 'WS /matching/, one group at a time', 'Each bed gets exactly one qualified on-duty staff member per block; loads are balanced and beds kept with the same nurse where possible.', 'var(--out)'],
+      ['Store', 'patient_allocations', 'One row per staff member and block with their beds; replaces that group\'s saved rows for the run\'s window. Read via GET /api/allocation.', 'var(--org)'],
+    ],
+    note: '<strong>Preview:</strong> <code>POST /api/allocation/payload</code> builds every group\'s request without sending it; <code>GET /api/allocation/groups</code> shows the grouping. Payload fields: <a href="payload-reference.html#alloc-payload">Payload Reference</a>.'
   },
   'wf-plan': {
     steps: [
@@ -630,7 +672,7 @@ const WF = {
       ['Admin', 'POST /api/staff', 'Roles, contract, optional department and ward, pools, weekly template.', 'var(--staff)'],
       ['Server', 'Grant entitlements', 'Contract\'s annualEntitlements copied in; yearly keys pro-rated by months left. Recorded as a GRANT.', 'var(--phys)'],
       ['Server', 'Provision login', 'If the staff member has an email and no account yet, a USER login is created (password = staff id, lower-case).', 'var(--access)'],
-      ['Server', 'Mark dirty', 'Next rostering tick includes the new staff member.', 'var(--out)'],
+      ['Server', 'Mark dirty', 'The new staff member\'s pools are marked; the next rostering tick re-rosters their groups.', 'var(--out)'],
     ],
     note: '<strong>Then:</strong> the staff member can log in, submit requests and appear in attendance. Changing their contract later settles balances — see <a href="entitlements-and-leave.html">Entitlements &amp; Leave</a>.'
   },
@@ -697,6 +739,7 @@ const EP = [
   ['Staff', CRUD('/api/staff', 'staff member', { list: 'filter by org' })],
   ['Staff requests', [
     ['POST', '/api/staff-requests', 'Submit leave, preferred shift or a swap'],
+    ['POST', '/api/staff-requests/swap-feasibility', 'Before a swap: ask the solver which colleagues could take it (nothing saved)'],
     ['GET', '/api/staff-requests', 'Requests you own, review or can see'],
     ['GET', '/api/staff-requests/team', "The supervisor's team"],
     ['GET', '/api/staff-requests/{id}', 'Get one request (UUID)'],
@@ -727,6 +770,7 @@ const EP = [
     ['POST', '/api/resources/pools', 'Create an asset pool (units auto-created)'],
     ['GET', '/api/resources/pools', 'List asset pools'],
     ['GET', '/api/resources/pools/{pool_id}', 'Get one asset pool'],
+    ['PUT', '/api/resources/pools/{pool_id}', 'Update name, department, ward, location, status or unit_fields (re-maps every unit)'],
     ['PUT', '/api/resources/pools/{pool_id}/capacity', 'Change capacity'],
     ['PUT', '/api/resources/pools/{pool_id}/weekly_template', 'Set weekly availability'],
     ['GET', '/api/resources/pools/{pool_id}/reservations', 'List pool reservations'],
@@ -734,12 +778,20 @@ const EP = [
     ['DELETE', '/api/resources/pools/{pool_id}/reservations/{reservation_id}', 'Cancel a pool reservation'],
     ['GET', '/api/resources/pools/{pool_id}/health', 'Utilisation and unit status summary'],
     ['POST', '/api/resources/pools/{pool_id}/units', 'Add a unit'],
-    ['PATCH', '/api/resources/units/{unit_id}', 'Update a unit (status, assignment)'],
+    ['PATCH', '/api/resources/units/{unit_id}', 'Update a unit (status, assignment, custom fields)'],
+    ['GET', '/api/resources/units/{unit_id}/events', 'Change history of a unit (from / to / event_type)'],
+    ['GET', '/api/resources/pools/{pool_id}/events', 'Change history of a pool and its units'],
     ['POST', '/api/resources/units/{unit_id}/reservations', 'Reserve a unit'],
     ['GET', '/api/resources/units/{unit_id}/reservations', 'List unit reservations'],
     ['GET', '/api/resources/units/{unit_id}/reservations/{reservation_id}', 'Get one unit reservation'],
     ['PUT', '/api/resources/units/{unit_id}/reservations/{reservation_id}', 'Update a unit reservation'],
     ['DELETE', '/api/resources/units/{unit_id}/reservations/{reservation_id}', 'Cancel a unit reservation'],
+  ]],
+  ['Bed allocation', [
+    ['GET', '/api/allocation/groups', 'Department + ward groups of staff pools and bed pools'],
+    ['POST', '/api/allocation/payload', 'Preview every group\'s solver request (nothing sent or saved)'],
+    ['POST', '/api/allocation', 'Allocate staff to beds for every ready group and save the result'],
+    ['GET', '/api/allocation', 'Saved allocations (group / from / to)'],
   ]],
   ['Non-renewable resources', CRUD('/api/non-renewable-resources', 'consumable', { patch: true })],
   ['Surgeries & planning', [

@@ -38,6 +38,9 @@ const staffExample = {
   role_distribution: { 'OR Nurse': 1 },
   weekly_template: {},
   pool_assignments: [{ pool_id: 'OR-NUR-0001', pool_name: 'OR Nursing Pool' }],
+  competency_score: 8,
+  min_assignment: 1,
+  max_assignment: 3,
   availableEntitlements: {
     yearlyEntitledLeaves: 25,
     yearlyEntitledCMLeaves: 10,
@@ -118,6 +121,9 @@ export const staffDocs = {
                     certifications: { type: 'array', items: { type: 'string' } },
                     roles: { type: 'array', items: { type: 'string' } },
                     role_distribution: { type: 'object', additionalProperties: { type: 'number' } },
+                    competency_score: { type: 'integer', minimum: 0, maximum: 10, nullable: true, example: 8, description: 'Patient allocation (POST /api/allocation): skill level 0-10. A patient can only be given to staff whose competency is at least the patient\'s acuity. Not set = the allocation request\'s defaults.competency_score (5). Sent to the solver as "competency".' },
+                    min_assignment: { type: 'integer', minimum: 0, nullable: true, example: 1, description: 'Patient allocation: fewest patients per time block (soft unless the run makes it hard).' },
+                    max_assignment: { type: 'integer', minimum: 0, nullable: true, example: 3, description: 'Patient allocation: most patients per time block. Must be >= min_assignment.' },
                     weekly_template: {
                       type: 'object',
                       description:

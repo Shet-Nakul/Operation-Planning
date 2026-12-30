@@ -372,6 +372,11 @@ model Staff {
   role_distribution     Json?                @default("{}")
   weekly_template       Json?                @default("{}")
   pool_assignments      Json?                @default("[]")
+  /// Patient allocation (solver /matching/): skill level 0-10; a patient needs competency >= its acuity.
+  competency_score      Int?
+  /// Patient allocation: patients this staff member should get per time block (min/max).
+  min_assignment          Int?
+  max_assignment          Int?
   /// Copy of the contract's configuration.annualEntitlements (e.g. {"yearlyEntitledCasualLeaves": 12}),
   /// set on create and whenever contract_id changes. Server-managed.
   availableEntitlements Json                 @default("{}") @map("available_entitlements")
@@ -531,6 +536,24 @@ model RenewableResourcePool {
   updated_at DateTime @updatedAt
 
   @@map("renewable_resource_pools")
+}
+
+/// One saved allocation block: staff_id looks after the beds in bed_ids (unit ids) from start_at to end_at.
+/// Written by POST /api/allocation from the solver's answer; read back as the next run's `previous`.
+/// `scope` is "ward:<id>" or "department:<id>". No FKs, so discharged patients/removed staff keep history.
+model PatientAllocation {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id Int
+  run_id          String   @db.Uuid
+  scope           String
+  staff_id        String
+  start_at        DateTime
+  end_at          DateTime
+  bed_ids         Json     @default("[]")
+  created_at      DateTime @default(now())
+
+  @@index([organization_id, scope, end_at])
+  @@map("patient_allocations")
 }
 
 model ResourceUnit {

@@ -5,6 +5,7 @@ import { startRosteringScheduler } from './services/rosteringScheduler';
 import { startEntitlementAccrualScheduler } from './services/entitlementAccrual';
 import { startPlanningAutoTrigger } from './services/planningAutoTrigger';
 import { startSchedulingAutoTrigger } from './services/schedulingAutoTrigger';
+import { startAllocationAutoTrigger } from './services/allocationAutoTrigger';
 
 const BINDING_ADDRESS = process.env.BINDING_ADDRESS || '0.0.0.0';
 const PORT = ENV.PORT;
@@ -17,4 +18,5 @@ app.listen(PORT, BINDING_ADDRESS, () => {
   // Temporarily disabled for dry-run planning checks.
   // startPlanningAutoTrigger();
   startSchedulingAutoTrigger();
+  startAllocationAutoTrigger();
 });

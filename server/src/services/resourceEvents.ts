@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { markAllocationDirty, marksForEvents } from './allocationAutoTrigger';
 import type { Prisma } from '@prisma/client';
 import { parseAppDateTime } from '../config/appTime';
 
@@ -78,7 +79,15 @@ export async function recordResourceEvents(db: Db, req: Request, events: Resourc
       reason: event.reason ?? null,
       actor_user_id: actorId(req),
     }));
-  if (rows.length) await db.resourceEvent.createMany({ data: rows });
+  if (rows.length) {
+    await db.resourceEvent.createMany({ data: rows });
+    // Re-run bed allocation for the department + ward of every changed pool (allocationAutoTrigger).
+    const byOrg = new Map<number, typeof events>();
+    for (const event of events.filter(e => rows.some(r => r.pool_id === e.pool_id && r.event_type === e.event_type))) {
+      byOrg.set(event.organization_id, [...(byOrg.get(event.organization_id) ?? []), event]);
+    }
+    for (const [organizationId, list] of byOrg) markAllocationDirty(organizationId, marksForEvents(list));
+  }
 }
 
 export class EventQueryError extends Error {}

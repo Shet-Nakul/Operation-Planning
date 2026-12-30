@@ -18,6 +18,7 @@ import surgeryRoutes from './surgeries';
 import surgeryPlanResultsRoutes from './surgeryPlanResults';
 import leaveRequestRoutes from './leaveRequests';
 import attendanceRoutes from './attendance';
+import allocationRoutes from './allocation';
 import { authenticateJWT, authorizeApiRequest } from '../middlewares/auth';
 import { changePassword } from '../controllers/authController';
 
@@ -39,6 +40,7 @@ router.use('/api/surgeries', surgeryRoutes);
 router.use('/api/surgery-plans', surgeryPlanResultsRoutes);
 router.use('/api/staff-requests', leaveRequestRoutes);
 router.use('/api/attendance', attendanceRoutes);
+router.use('/api/allocation', allocationRoutes);
 
 // New catalog and configuration routes from req.md
 router.use('/api/catalogs', catalogRoutes);

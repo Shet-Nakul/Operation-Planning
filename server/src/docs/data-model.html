@@ -130,6 +130,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
   <a class="sb-link" href="#L10"><span class="sb-dot" style="background:var(--surg)"></span>L10 Surgery</a>
   <div class="sb-grp">Output</div>
   <a class="sb-link" href="#L11"><span class="sb-dot" style="background:var(--out)"></span>L11 Rostering</a>
+  <a class="sb-link" href="#L11b"><span class="sb-dot" style="background:var(--out)"></span>L11b Bed Allocation</a>
   <a class="sb-link" href="#L12"><span class="sb-dot" style="background:var(--out)"></span>L12 Surgery Plans</a>
 </nav>
 
@@ -468,6 +469,8 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
           <div class="fr"><span class="fn">role_distribution</span><span class="fv">JSON: <code>{"Senior Surgeon": 0.7, "Surgeon": 0.3}</code>. Missing roles use <code>1/numRoles</code>.</span></div>
           <div class="fr"><span class="fn">pool_assignments</span><span class="fv">JSON: <code>[{pool_id, pool_name}]</code>. The link to HR pools — soft, no FK.</span></div>
           <div class="fr"><span class="fn">weekly_template</span><span class="fv">Two shapes: pool-based <code>{day:{pool,shift}}</code> or role-based <code>{day:[{start,end,role}]}</code>.</span></div>
+          <div class="fr"><span class="fn">competency_score</span><span class="fv">Optional whole number 0-10 (API: <code>professional_secondary_details</code>). The highest bed acuity this person may look after in bed allocation; sent as <code>competency</code>. Not set → the allocation default (5).</span></div>
+          <div class="fr"><span class="fn">min_assignment / max_assignment</span><span class="fv">Optional whole numbers ≥ 0 (min ≤ max): fewest / most beds per block in bed allocation, sent as <code>"min assignment"</code> / <code>"max assignment"</code>. Not set → 0 / number of beds.</span></div>
         </div>
         <div class="fb use"><strong>Scheduling:</strong> DYNAMIC staff → <code>employee_profiles</code> with <code>roles_distribution</code> + <code>pools</code>. STATIC staff → additionally carry <code>weekly_template</code>. Pools are grouped by department + ward, then merged where <code>pool_assignments</code> overlap. A staff member keeps only the pools whose <code>primary_role</code> is in their <code>roles</code>; anyone left with no pool is left out of the payload (logged).</div>
         <div class="fb use"><strong>Planning:</strong> Pool-assigned staff contribute availability via Rostering output. No-pool STATIC staff whose primary role matches a surgery stage <code>assigned</code> token appear as individual resources with their <code>weekly_template</code>.</div>
@@ -720,6 +723,44 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
   </div>
 </section>
 
+<hr class="divider"/>
+
+<!-- ═══ L11b BED ALLOCATION ═══ -->
+<section class="sec" id="L11b">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(74,222,128,.12);color:var(--out)">L11b</div>
+    <div>
+      <div class="sec-label" style="color:var(--out)">Output Layer</div>
+      <div class="sec-title">Bed Allocation</div>
+      <div class="sec-desc">Saved answers of the matching solver (<code>WS /matching/</code>): which on-duty staff member looks after which occupied bed in each time block. One row per staff member per block, per department + ward group.</div>
+    </div>
+  </div>
+  <div class="grid wide">
+    <div class="card">
+      <div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--out)"></span>PatientAllocation</div><span class="card-tbl">patient_allocations</span></div>
+      <div class="card-body">
+        <div class="fl">
+          <div class="fr"><span class="fn">id</span><span class="fv">UUID, DB-generated.</span></div>
+          <div class="fr"><span class="fn">run_id</span><span class="fv">UUID shared by every row one group's run saved.</span></div>
+          <div class="fr"><span class="fn">scope</span><span class="fv">The group key <code>department:&lt;id|none&gt;|ward:&lt;id|none&gt;</code>: staff pools (<code>ResourcePool.department_id</code> / <code>ward_id</code>) and bed pools (<code>RenewableResourcePool.ward_id</code> + <code>department</code> text matched to a Department by name) with the same department and ward.</span></div>
+          <div class="fr"><span class="fn">staff_id</span><span class="fv">External staff id (<code>STAFF-0020</code>); no FK.</span></div>
+          <div class="fr"><span class="fn">start_at / end_at</span><span class="fv">The block (instants). Blocks are cut wherever someone comes on or goes off duty.</span></div>
+          <div class="fr"><span class="fn">bed_ids</span><span class="fv">JSON array of the beds this person has in the block: <code>ResourceUnit.unit_id</code> (or the custom <code>bed_field</code> value).</span></div>
+        </div>
+        <div class="fb use"><strong>Input:</strong> beds = units of the group's bed pools with <code>fields.acuity_score</code> set (rounded to 0-10); staff on duty = <code>Rostering.pool_centric</code> of the group's staff pools for the start day and the next day; skills from <code>Staff.competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code>; times from the ACTIVE Shift catalog.</div>
+        <div class="fb use"><strong>Read back:</strong> the next run sends this group's rows of the previous 2 days as <code>previous</code> (load balance, continuity) and its unfinished rows of the start day and next day as <code>allocated</code> (kept as they are). Rows that no longer fit (bed empty, staff off duty, acuity above competency) are left out with a warning.</div>
+        <div class="fb feat"><strong>Written by:</strong> <code>POST /api/allocation</code> and the auto-trigger after a bed pool / unit / reservation change (only the changed groups). A run replaces its group's rows that overlap the run's window, in one transaction. Read with <code>GET /api/allocation?group=&amp;from=&amp;to=</code>.</div>
+        <div class="fb lim"><strong>Limitations:</strong> no FK to Staff or ResourceUnit, so a removed bed or staff member leaves its rows. Not re-run when the roster or a staff member's competency changes; only bed changes and manual calls start a run.</div>
+        <div class="rels">
+          <span class="rel" style="border-color:var(--org);color:var(--org)">Org → PatientAllocation <span class="rel-card">1:N</span></span>
+          <span class="rel" style="border-color:var(--renew);color:var(--renew)">ResourceUnit → beds <span class="rel-card">N:N (JSON)</span></span>
+          <span class="rel" style="border-color:var(--out);color:var(--out)">Rostering → on duty <span class="rel-card">read</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ═══ L12 SURGERY PLAN RESULTS ═══ -->
 <section class="sec" id="L12">
   <div class="sec-hd">
@@ -794,9 +835,11 @@ const nodes=[
 
   {id:'rost',  lbl:'Rostering',        sub:'scheduling output', col:C.out,   x:200, y:590, bold:false},
   {id:'plan',  lbl:'Planning Payload', sub:'cross-pipe input',  col:C.out,   x:200, y:690, bold:false},
+  {id:'alloc', lbl:'PatientAllocation',sub:'staff → beds',     col:C.out,   x:900, y:590, bold:false},
 ];
 
 const edges=[
+  {f:'ru',  t:'alloc', lbl:'beds · acuity', d:true},
   // from, to, label, dashed
   {f:'org', t:'user',  lbl:'1:N', d:false},
   {f:'org', t:'cfg',   lbl:'1:1', d:false},
@@ -887,7 +930,7 @@ edges.forEach(e=>{
 nodes.forEach(n=>{
   const g=document.createElementNS('http://www.w3.org/2000/svg','g');
   g.style.cursor='pointer';
-  g.onclick=()=>{const sec=document.getElementById(n.id==='org'?'L1':n.id==='user'||n.id==='cfg'?'L2':n.id==='cat'?'L3':n.id==='fp'||n.id==='ctr'?'L4':n.id==='dept'?'L5':n.id==='stf'?'L6':n.id==='hrp'||n.id==='pdc'||n.id==='prs'||n.id==='prr'?'L7':n.id==='rrp'||n.id==='ru'||n.id==='rur'?'L8':n.id==='nrr'?'L9':n.id==='surg'?'L10':'L11');if(sec)sec.scrollIntoView({behavior:'smooth'})};
+  g.onclick=()=>{const sec=document.getElementById(n.id==='org'?'L1':n.id==='user'||n.id==='cfg'?'L2':n.id==='cat'?'L3':n.id==='fp'||n.id==='ctr'?'L4':n.id==='dept'?'L5':n.id==='stf'?'L6':n.id==='hrp'||n.id==='pdc'||n.id==='prs'||n.id==='prr'?'L7':n.id==='rrp'||n.id==='ru'||n.id==='rur'?'L8':n.id==='nrr'?'L9':n.id==='surg'?'L10':n.id==='alloc'?'L11b':'L11');if(sec)sec.scrollIntoView({behavior:'smooth'})};
 
   const rw=n.lbl.length*6+24, rh=44;
   const rx=n.x-rw/2, ry=n.y-rh/2;

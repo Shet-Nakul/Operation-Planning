@@ -17,6 +17,7 @@ import { surgeriesDocs } from './surgeries';
 import { planningDocs } from './planning';
 import { leaveRequestsDocs, staffRequestsTag } from './leaveRequests';
 import { attendanceDocs } from './attendance';
+import { allocationDocs, allocationTag } from './allocation';
 
 export const swaggerDocs: OpenAPIV3.Document = {
   openapi: '3.0.0',
@@ -58,11 +59,12 @@ export const swaggerDocs: OpenAPIV3.Document = {
     ...planningDocs,
     ...leaveRequestsDocs,
     ...attendanceDocs,
+    ...allocationDocs,
   } as any,
 };
 
 // Declare every tag in the order it first appears, so adding a description to one tag doesn't move it to the top.
-const tagDescriptions: Record<string, OpenAPIV3.TagObject> = { [staffRequestsTag.name]: staffRequestsTag, [renewableResourcesTag.name]: renewableResourcesTag, [resourceUnitsTag.name]: resourceUnitsTag };
+const tagDescriptions: Record<string, OpenAPIV3.TagObject> = { [staffRequestsTag.name]: staffRequestsTag, [renewableResourcesTag.name]: renewableResourcesTag, [resourceUnitsTag.name]: resourceUnitsTag, [allocationTag.name]: allocationTag };
 const tagNames: string[] = [];
 for (const item of Object.values(swaggerDocs.paths)) {
   for (const op of Object.values(item ?? {})) {

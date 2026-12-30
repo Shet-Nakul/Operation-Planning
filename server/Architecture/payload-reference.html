@@ -223,6 +223,13 @@ pre {
   </div>
 
   <div class="nav-section">
+    <div class="nav-group">Bed allocation</div>
+    <a class="nav-link d" href="#alloc-payload">Groups &amp; payload</a>
+    <a class="nav-link d" href="#alloc-fields">Field breakdown</a>
+    <a class="nav-link d" href="#alloc-run">Runs, checks &amp; storage</a>
+  </div>
+
+  <div class="nav-section">
     <div class="nav-group">Planning</div>
     <a class="nav-link p" href="#plan-triggers">Trigger conditions</a>
     <a class="nav-link p" href="#plan-grouping">Per-department grouping</a>
@@ -251,7 +258,7 @@ pre {
 <div class="page-head">
   <div class="page-eye">Hospital Scheduling System · Solver Reference</div>
   <h1 class="page-title">Scheduling & Planning Payload Reference</h1>
-  <p class="page-sub">Two independent solver pipelines — staff rostering and surgery planning — that can run concurrently. This document covers how each payload is built, what every field means, and how it flows over WebSocket to the external solver.</p>
+  <p class="page-sub">Three independent solver pipelines — staff rostering, bed allocation and surgery planning — that can run concurrently. This document covers how each payload is built, what every field means, and how it flows over WebSocket to the external solver.</p>
 </div>
 
 
@@ -578,11 +585,110 @@ Group C → [<span class="cs">"LOOSE-1"</span>]                             → 
   </table>
 
   <div class="callout ok">
-    <div class="callout-label">No stale carry-over</div>
-    <p>The target month's row is deleted before any group is sent. First group uses the <code>create</code> branch of <code>upsert</code>. Subsequent groups in the same run use <code>update</code> + merge. Results are available via <code>GET /api/rosterings?view=latest|employee|pool|date</code>.</p>
+    <div class="callout-label">One row per month</div>
+    <p>Group results are kept in memory and merged as above. After the last group they are split by date into months (<code>splitRosteringViewsByMonth</code>) and written in one transaction, one row per org + month. A full run (cron / <code>POST /api/rostering</code>) replaces each month row it writes; a pool-scoped dirty run merges into the existing rows (<code>mergeRosteringViews</code>), so pools outside the run keep their roster. Results are available via <code>GET /api/rosterings?view=latest|employee|pool|date</code>.</p>
   </div>
 </section>
 
+
+<hr />
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     BED ALLOCATION SECTION
+══════════════════════════════════════════════════════════════ -->
+
+<section id="alloc-payload">
+  <div class="sec-badge diff">● Bed allocation</div>
+  <h2 class="sec-title">Groups &amp; Sample Payload</h2>
+  <p class="sec-lead">Assigns on-duty staff to occupied beds per time block with the new solver's <code>WS /matching/</code> (<code>WEBSOCKET_URL_MATCHING</code>). Built by <code>allocationPayloadPreparer.ts</code>, sent and saved by <code>patientAllocation.ts</code>. The request is the solver's own <code>allocation_request.json</code> shape and is sent <strong>with</strong> its <code>{data, config, start_date, time}</code> envelope (unlike the roster payload).</p>
+
+  <div class="code-wrap">
+    <div class="code-bar"><span class="code-bar-label">Grouping (buildAllocationGroups)</span><span class="code-bar-tag">Logic</span></div>
+<pre><span class="cm">// One payload per department + ward. Key: "department:&lt;id|none&gt;|ward:&lt;id|none&gt;" (also the saved rows' scope).</span>
+<span class="cm">// Staff pools (/api/pools):            department_id + ward_id   (pools with neither are ignored)</span>
+<span class="cm">// Bed pools   (/api/resources/pools):  ward_id + free-text department matched to a Department by name (case-insensitive)</span>
+<span class="cm">// A group needs both kinds. Bed pools nothing matches come back as unmatched_bed_pools.</span>
+<span class="cm">// Example: ICU-0007 (Critical Care, ward none) + ICU-BED-0001 ("Critical Care", ward none) → "department:2|ward:none"</span></pre>
+  </div>
+
+  <div class="code-wrap">
+    <div class="code-bar"><span class="code-bar-label">allocation-payload.json — one group</span><span class="code-bar-tag">JSON</span></div>
+<pre>{
+  <span class="ck">"data"</span>: {
+    <span class="ck">"staff"</span>: {                                   <span class="ca">// everyone on this group's roster</span>
+      <span class="ck">"STAFF-0020"</span>: { <span class="ck">"competency"</span>: <span class="cn">9</span>, <span class="ck">"min assignment"</span>: <span class="cn">0</span>, <span class="ck">"max assignment"</span>: <span class="cn">4</span> },
+      <span class="ck">"STAFF-0027"</span>: { <span class="ck">"competency"</span>: <span class="cn">8</span>, <span class="ck">"min assignment"</span>: <span class="cn">0</span>, <span class="ck">"max assignment"</span>: <span class="cn">4</span> }
+    },
+    <span class="ck">"patient"</span>: {                                 <span class="ca">// keyed by BED: units with fields.acuity_score</span>
+      <span class="ck">"ICU-01"</span>: { <span class="ck">"acuteness"</span>: <span class="cn">7</span> }, <span class="ck">"ICU-02"</span>: { <span class="ck">"acuteness"</span>: <span class="cn">4</span> }, <span class="ck">"ICU-04"</span>: { <span class="ck">"acuteness"</span>: <span class="cn">3</span> }
+    },
+    <span class="ck">"staff_availability"</span>: {                      <span class="ca">// Rostering.pool_centric, start day + next day</span>
+      <span class="ck">"ICU-0007"</span>: {
+        <span class="ck">"31-12-2026"</span>: { <span class="ck">"E"</span>: [<span class="cs">"STAFF-0020"</span>, <span class="cs">"STAFF-0027"</span>], <span class="ck">"L"</span>: [<span class="cs">"STAFF-0005"</span>], <span class="ck">"N"</span>: [<span class="cs">"STAFF-0004"</span>] },
+        <span class="ck">"01-01-2027"</span>: { <span class="ck">"E"</span>: [<span class="cs">"STAFF-0020"</span>, <span class="cs">"STAFF-0027"</span>], <span class="ck">"L"</span>: [<span class="cs">"STAFF-0005"</span>], <span class="ck">"N"</span>: [<span class="cs">"STAFF-0004"</span>] }
+      }
+    },
+    <span class="ck">"shift_timing"</span>: {                            <span class="ca">// every ACTIVE Shift catalog entry</span>
+      <span class="ck">"D"</span>: [[<span class="cs">"08:00"</span>, <span class="cs">"16:00"</span>]], <span class="ck">"E"</span>: [[<span class="cs">"06:00"</span>, <span class="cs">"14:00"</span>]], <span class="ck">"L"</span>: [[<span class="cs">"14:00"</span>, <span class="cs">"22:00"</span>]], <span class="ck">"N"</span>: [[<span class="cs">"22:00"</span>, <span class="cs">"06:00"</span>]]
+    },
+    <span class="ck">"previous"</span>: {                                <span class="ca">// saved rows of the previous 2 days, up to the start</span>
+      <span class="ck">"STAFF-0004"</span>: [{ <span class="ck">"start"</span>: <span class="cs">"30-12-2026T22:00"</span>, <span class="ck">"end"</span>: <span class="cs">"31-12-2026T06:00"</span>, <span class="ck">"assignments"</span>: [<span class="cs">"ICU-01"</span>, <span class="cs">"ICU-02"</span>, <span class="cs">"ICU-04"</span>] }]
+    },
+    <span class="ck">"allocated"</span>: {                               <span class="ca">// saved rows not yet done (start day + next day): kept as they are</span>
+      <span class="ck">"STAFF-0027"</span>: [{ <span class="ck">"start"</span>: <span class="cs">"01-01-2027T06:00"</span>, <span class="ck">"end"</span>: <span class="cs">"01-01-2027T14:00"</span>, <span class="ck">"assignments"</span>: [<span class="cs">"ICU-02"</span>, <span class="cs">"ICU-04"</span>] }]
+    }
+  },
+  <span class="ck">"config"</span>: {                                    <span class="ca">// fixed: DEFAULT_ALLOCATION_CONFIG (not settable)</span>
+    <span class="ck">"assignment"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">0</span> },  <span class="ck">"predefine"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">5</span> },
+    <span class="ck">"continuity"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">3</span> },  <span class="ck">"staff_acute_load"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">1</span> },
+    <span class="ck">"staff_max_assignment_load"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">1</span>, <span class="ck">"hard"</span>: <span class="cn">false</span> },
+    <span class="ck">"staff_min_assignment_load"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">1</span>, <span class="ck">"hard"</span>: <span class="cn">false</span> },
+    <span class="ck">"skill_shortage"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">10</span> },  <span class="ck">"skill_surplus"</span>: { <span class="ck">"enabled"</span>: <span class="cn">true</span>, <span class="ck">"weight"</span>: <span class="cn">1</span> }
+  },
+  <span class="ck">"start_date"</span>: <span class="cs">"31-12-2026"</span>,                    <span class="ca">// now in APP_TIMEZONE unless the request sends date</span>
+  <span class="ck">"time"</span>: <span class="cs">"06:00"</span>                                <span class="ca">// now unless the request sends time</span>
+}</pre>
+  </div>
+</section>
+
+
+<section id="alloc-fields">
+  <div class="sec-badge diff">● Bed allocation</div>
+  <h2 class="sec-title">Field Breakdown</h2>
+
+  <table class="ftable">
+    <thead><tr><th>Field</th><th>Source</th><th>Logic</th></tr></thead>
+    <tbody>
+      <tr><td class="fn">patient[bed]</td><td><code>ResourceUnit.fields</code> of the group's bed pools</td><td>Every unit with <code>fields.acuity_score</code> (or <code>acuity_field</code>) set, keyed by <code>unit_id</code> (or <code>fields[bed_field]</code>). <code>acuteness</code> = the acuity rounded and kept within 0-10. A bed without an acuity is empty and left out; no occupied bed → the group is skipped.</td></tr>
+      <tr><td class="fn">staff_availability[pool][day][shift]</td><td><code>Rostering.pool_centric</code></td><td>The group's staff pools, for the start day and the next day, catalog shifts only. Nobody rostered → skipped ("run rostering first").</td></tr>
+      <tr><td class="fn">staff[id]</td><td><code>Staff.competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code></td><td>Everyone on that roster, sent as <code>competency</code> / <code>"min assignment"</code> / <code>"max assignment"</code>. Not set → request <code>defaults</code>, else 5 / 0 / number of beds. Rostered ids missing from Staff are left out with a warning.</td></tr>
+      <tr><td class="fn">shift_timing[alias]</td><td>Shift catalog</td><td>Every ACTIVE shift with its start and end, padded to <code>HH:MM</code>.</td></tr>
+      <tr><td class="fn">previous[staff]</td><td><code>patient_allocations</code> (this group)</td><td>Rows that ended from 00:00 two days before the start day up to the start. Staff not on this roster and beds no longer occupied are left out.</td></tr>
+      <tr><td class="fn">allocated[staff]</td><td><code>patient_allocations</code> (this group)</td><td>Rows not yet done: end after the start, start before the day after next. The solver keeps them. A row whose staff member is now off duty is dropped; empty beds or beds above the person's competency are removed from it; each drop is in <code>warnings</code>.</td></tr>
+      <tr><td class="fn">config</td><td><code>DEFAULT_ALLOCATION_CONFIG</code></td><td>Fixed for now (the sample's weights); the request can't change it. Adjusted only by the workarounds below.</td></tr>
+      <tr><td class="fn">start_date / time</td><td>Now (<code>APP_TIMEZONE</code>)</td><td><code>DD-MM-YYYY</code> / <code>HH:MM</code>; the request's optional <code>date</code> / <code>time</code> plan another moment.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+
+<section id="alloc-run">
+  <div class="sec-badge diff">● Bed allocation</div>
+  <h2 class="sec-title">Runs, Checks &amp; Storage</h2>
+
+  <table class="ftable">
+    <thead><tr><th>Step</th><th>What happens</th></tr></thead>
+    <tbody>
+      <tr><td class="fn">Trigger</td><td><code>POST /api/allocation</code> (every group; <code>department_id</code> / <code>ward_id</code> filter), or automatically: every recorded resource event (bed pool, unit or reservation created / updated) marks its pool's group, plus the group a moved pool left. Every 10 s, once an org's marks have been quiet for 3 s, only those groups run, from now (<code>allocationAutoTrigger.ts</code>).</td></tr>
+      <tr><td class="fn">Checks</td><td><code>analyseBlocks</code> mirrors the solver's block split (tested against its own ContextBuilder). A block with nobody on duty, or a bed no one on duty is qualified for (competency ≥ acuity), skips the group with <code>problems</code> before anything is sent.</td></tr>
+      <tr><td class="fn">Workarounds</td><td>Listed in <code>warnings</code>: a block ending exactly at the start moves <code>time</code> 1 min later; <code>skill_shortage</code> / <code>skill_surplus</code> are turned off when someone on duty is below a bed's acuity (the solver raises KeyError); <code>continuity</code> is off with no block in the 8 h before the start.</td></tr>
+      <tr><td class="fn">Send</td><td>One group at a time; the solver answers <code>{status: "completed", result: "&lt;JSON&gt;"}</code> with <code>assignments: [{start, end, assignments: {bed: staff}}]</code>, or <code>{status: "error"}</code>. A failing group is listed in <code>failed</code> and the others still run. One allocation run at a time for the server; a manual call during a run gets 409.</td></tr>
+      <tr><td class="fn">Store</td><td>One <code>patient_allocations</code> row per staff member per block (<code>bed_ids</code>), scope = group key. The group's saved rows overlapping the run's window are replaced in the same transaction. Read with <code>GET /api/allocation?group=&amp;from=&amp;to=</code>.</td></tr>
+      <tr><td class="fn">Preview</td><td><code>POST /api/allocation/payload</code> returns every group's exact request with <code>ready</code> and <code>problems</code>; nothing is sent or saved. <code>GET /api/allocation/groups</code> shows the grouping only.</td></tr>
+    </tbody>
+  </table>
+</section>
 
 <hr />
 

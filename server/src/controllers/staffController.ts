@@ -73,6 +73,12 @@ const staffSchema = z.object({
     role_distribution: z.record(z.number()).optional(),
     weekly_template: weeklyTemplateSchema.optional(),
     pool_assignments: z.array(z.any()).optional(),
+    // Patient allocation: competency_score 0-10 (a patient needs competency >= acuity) and patients per block.
+    competency_score: z.number().int().min(0).max(10).nullable().optional(),
+    min_assignment: z.number().int().min(0).nullable().optional(),
+    max_assignment: z.number().int().min(0).nullable().optional(),
+  }).refine(d => d.min_assignment == null || d.max_assignment == null || d.min_assignment <= d.max_assignment, {
+    message: 'min_assignment cannot exceed max_assignment', path: ['min_assignment'],
   }),
 });
 
@@ -163,6 +169,9 @@ export async function createStaff(req: Request, res: Response) {
         role_distribution: validatedData.professional_secondary_details.role_distribution || {},
         weekly_template: normalizedWeeklyTemplate || {},
         pool_assignments: validatedData.professional_secondary_details.pool_assignments || [],
+        competency_score: validatedData.professional_secondary_details.competency_score ?? null,
+        min_assignment: validatedData.professional_secondary_details.min_assignment ?? null,
+        max_assignment: validatedData.professional_secondary_details.max_assignment ?? null,
       },
     });
     
@@ -265,6 +274,9 @@ export async function updateStaff(req: Request, res: Response) {
       if (validatedData.professional_secondary_details.role_distribution) updateData.role_distribution = validatedData.professional_secondary_details.role_distribution;
       if (validatedData.professional_secondary_details.weekly_template) updateData.weekly_template = normalizedWeeklyTemplate;
       if (validatedData.professional_secondary_details.pool_assignments) updateData.pool_assignments = validatedData.professional_secondary_details.pool_assignments;
+      for (const key of ['competency_score', 'min_assignment', 'max_assignment'] as const) {
+        if (validatedData.professional_secondary_details[key] !== undefined) updateData[key] = validatedData.professional_secondary_details[key];
+      }
     }
 
     let switchPlan: ContractSwitchPlan | null = null;

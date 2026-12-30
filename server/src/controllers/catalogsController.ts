@@ -191,13 +191,15 @@ async function checkSpecializationUsage(_organizationId: number, _name: string):
 }
 
 async function checkWardUsage(wardId: number): Promise<string[]> {
-  const [staffCount, poolCount] = await Promise.all([
+  const [staffCount, poolCount, renewableCount] = await Promise.all([
     prisma.staff.count({ where: { ward_id: wardId } }),
     prisma.resourcePool.count({ where: { ward_id: wardId } }),
+    prisma.renewableResourcePool.count({ where: { ward_id: wardId } }),
   ]);
   const usages: string[] = [];
   if (staffCount > 0) usages.push(`${staffCount} staff member(s)`);
   if (poolCount > 0) usages.push(`${poolCount} resource pool(s)`);
+  if (renewableCount > 0) usages.push(`${renewableCount} renewable resource pool(s)`);
   return usages;
 }
 
@@ -680,6 +682,7 @@ export async function updateWard(req: Request, res: Response) {
       if (updated.name !== existing.name) {
         await tx.staff.updateMany({ where: { ward_id: updated.id }, data: { ward: updated.name } });
         await tx.resourcePool.updateMany({ where: { ward_id: updated.id }, data: { ward: updated.name } });
+        await tx.renewableResourcePool.updateMany({ where: { ward_id: updated.id }, data: { ward: updated.name } });
       }
       return updated;
     });

@@ -10,7 +10,7 @@ import { forbiddenPatternsDocs } from './forbiddenPatterns';
 import { contractsDocs } from './contracts';
 import { staffDocs } from './staff';
 import { poolsDocs } from './pools';
-import { renewableResourcesDocs } from './renewableResources';
+import { renewableResourcesDocs, renewableResourcesTag, resourceUnitsTag } from './renewableResources';
 import { nonRenewableResourcesDocs } from './nonRenewableResources';
 import { rosteringDocs } from './rostering';
 import { surgeriesDocs } from './surgeries';
@@ -62,7 +62,7 @@ export const swaggerDocs: OpenAPIV3.Document = {
 };
 
 // Declare every tag in the order it first appears, so adding a description to one tag doesn't move it to the top.
-const tagDescriptions: Record<string, OpenAPIV3.TagObject> = { [staffRequestsTag.name]: staffRequestsTag };
+const tagDescriptions: Record<string, OpenAPIV3.TagObject> = { [staffRequestsTag.name]: staffRequestsTag, [renewableResourcesTag.name]: renewableResourcesTag, [resourceUnitsTag.name]: resourceUnitsTag };
 const tagNames: string[] = [];
 for (const item of Object.values(swaggerDocs.paths)) {
   for (const op of Object.values(item ?? {})) {

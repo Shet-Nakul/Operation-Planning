@@ -169,16 +169,17 @@ model Department {
 
 /// Ward catalog (/api/catalogs/wards). Same shape as Department; staff can be assigned one (Staff.ward_id).
 model Ward {
-  id              Int            @id @default(autoincrement())
+  id              Int                     @id @default(autoincrement())
   organization_id Int
-  organization    Organization   @relation(fields: [organization_id], references: [id])
+  organization    Organization            @relation(fields: [organization_id], references: [id])
   name            String
   description     String?
-  status          String         @default("ACTIVE")
-  created_at      DateTime       @default(now())
-  updated_at      DateTime       @updatedAt
-  staff           Staff[]        @relation("StaffWard")
-  pools           ResourcePool[] @relation("PoolWard")
+  status          String                  @default("ACTIVE")
+  created_at      DateTime                @default(now())
+  updated_at      DateTime                @updatedAt
+  staff           Staff[]                 @relation("StaffWard")
+  pools           ResourcePool[]          @relation("PoolWard")
+  resourcePools   RenewableResourcePool[] @relation("RenewablePoolWard")
 
   @@unique([organization_id, name])
   @@map("wards")
@@ -511,12 +512,18 @@ model RenewableResourcePool {
   pool_name       String
   resource_type   String // BED, EQUIPMENT, ROOM, DEVICE, VEHICLE
   department      String?
+  /// Optional ward (Ward catalog), same as ResourcePool: `ward` mirrors the linked Ward's name.
+  ward_id         Int?
+  wardRel         Ward?        @relation("RenewablePoolWard", fields: [ward_id], references: [id], onDelete: SetNull)
+  ward            String?
   location        String?
   total_capacity  Int          @default(0)
   status          String       @default("OPERATIONAL") // OPERATIONAL, MAINTENANCE, DECOMMISSIONED
   weekly_template Json?        @default("{}") // per-day open hours: {monday: [["HH:mm","HH:mm"]], ...}
   reservations    Json?        @default("[]") // [{id, resource_id, start, end, type}]
   metadata        Json?        @default("{}")
+  /// Custom unit fields: [{key, label?, type: string|number|integer|boolean|date|datetime|enum, options?, default?, description?}]
+  unit_fields     Json         @default("[]")
 
   units ResourceUnit[]
 
@@ -536,6 +543,8 @@ model ResourceUnit {
   variant        String?
   attributes     Json?                 @default("{}")
   block_bookings Json                  @default("[]") // [{type:"date_range",from,to,reason?}|{type:"weekly",day,start,end,reason?}]
+  /// Values of the pool's unit_fields, e.g. {"bed_id": "B-12", "acuity_score": 3.5, "patient_id": null}
+  fields         Json                  @default("{}")
 
   assigned_to       String?
   assigned_at       DateTime?
@@ -660,4 +669,24 @@ model Surgery {
   updated_at      DateTime     @updatedAt
 
   @@map("surgeries")
+}
+
+/// Change history of renewable resource pools and their units (/api/resources/.../events).
+/// No FKs on purpose: events stay after a unit is removed.
+model ResourceEvent {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id Int
+  pool_id         String // RenewableResourcePool.pool_id
+  unit_id         String? // ResourceUnit.unit_id; null = pool-level event
+  event_type      String // POOL_CREATED, UNIT_UPDATED, UNIT_RESERVATION_CREATED, ... (services/resourceEvents.ts)
+  changes         Json     @default("{}") // {field: {from, to}}; custom fields as "fields.<key>"
+  details         Json     @default("{}")
+  reason          String?
+  actor_user_id   Int?
+  occurred_at     DateTime @default(now())
+
+  @@index([unit_id, occurred_at])
+  @@index([pool_id, occurred_at])
+  @@index([organization_id, occurred_at])
+  @@map("resource_events")
 }

@@ -27,6 +27,7 @@ function mockOrg(planned) {
   prisma.leaveShiftRequest.findMany = async () => [];
   prisma.attendance.findMany = async () => [];
   prisma.rostering.findUnique = async () => ({ employee_centric: planned });
+  prisma.rostering.findMany = async () => [{ employee_centric: planned }];
 }
 
 function fakeSolver(reply) {
@@ -61,7 +62,8 @@ test('builds the requester group payload with swap_requests and returns the solv
     assert.deepEqual(sent.swap_requests, ['R', SWAP_DAY, 'N']);
     assert.deepEqual(Object.keys(sent.pool_role_map), ['SUR-1']); // only R's group, not ICU
     assert.deepEqual(Object.keys(sent.employee_profiles).sort(), ['C1', 'C2', 'R']);
-    assert.equal(sent.start_date, day(0));
+    assert.equal(sent.start_date, SWAP_DAY); // only the planned day is sent
+    assert.equal(sent.horizon, 1);
     assert.equal(sent.assigned_schedules.R[SWAP_DAY].shift, 'D');
     assert.equal(sent.data, undefined, 'sent as the raw payload, not the {data, config} envelope');
     assert.deepEqual(result.feasibility, score);
@@ -107,4 +109,17 @@ test('summary: feasible first, then lowest soft penalty', () => {
   }, 'R');
   assert.deepEqual(list.map(c => c.staff_id), ['C', 'B', 'A']);
   assert.deepEqual(list[2].candidate.hard_violations, [{ name: 'x', weight: 5 }]);
+});
+
+test('the window is the unbroken run of planned days around the swap date, never before today', async () => {
+  const { plannedWindow } = require('../src/services/swapFeasibility');
+  const roster = { A: { [day(0)]: {}, [day(1)]: {}, [day(3)]: {}, [day(4)]: {}, [day(5)]: {} }, B: { [day(-1)]: {}, [day(6)]: {} } };
+  prisma.rostering.findMany = async () => [{ employee_centric: roster }];
+  const iso = d => d.toISOString().slice(0, 10);
+  let w = await plannedWindow(1, day(4));
+  assert.deepEqual([iso(w.start), iso(w.end)], [day(3), day(6)]); // day 2 is a gap
+  w = await plannedWindow(1, day(1));
+  assert.deepEqual([iso(w.start), iso(w.end)], [day(0), day(1)]); // yesterday is planned but in the past
+  assert.equal(await plannedWindow(1, day(2)), null);
+  assert.equal(await plannedWindow(1, day(-1)), null);
 });

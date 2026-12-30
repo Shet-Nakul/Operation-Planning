@@ -777,7 +777,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
         '',
         '**What the server does:**',
         "1. Builds the roster payload for the requester's group only: their pools' department + ward group, merged with any group that shares staff (the same grouping as a roster run). The group is built even if it has fewer than 2 dynamic-contract staff.",
-        '2. Uses the same window as a run triggered by a data change: `start_date` = today (in `APP_TIMEZONE`), through the end of next month, or the end of the swap date\'s month if that is later. `assigned_schedules` = the planned roster, `previous_schedules` = attendance history.',
+        '2. The window is the unbroken run of **already-rostered** days around the swap date, never before today (in `APP_TIMEZONE`): the solver needs a planned day for every staff member on every day it is sent. E.g. if only January is rostered, a check made on 30 Dec for 18 Jan sends 1–31 Jan. `assigned_schedules` = the planned roster, `previous_schedules` = attendance history.',
         '3. Adds `swap_requests: [staff_id, date, shift]` and sends the payload (raw, not wrapped in `{data, config}`) to the solver\'s swap-scoring WebSocket, `WEBSOCKET_URL_ROSTER_SWAP` (e.g. `ws://127.0.0.1:8000/roster/swapping_score`).',
         '4. Waits for the solver (default 120 s, `SWAP_FEASIBILITY_TIMEOUT_MS`) and returns its result.',
         '',

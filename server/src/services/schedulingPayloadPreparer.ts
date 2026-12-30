@@ -25,7 +25,8 @@ function toSolverWeeklyDemand(item: Record<string, any>): Record<string, number>
 
 // keepSmallGroups: also build groups with fewer than 2 dynamic staff (swap feasibility needs
 // the requester's group even when a full roster run would skip it).
-export type ScheduleOptions = { triggerDate?: Date; endDate?: Date; poolIds?: string[]; keepSmallGroups?: boolean };
+// exactWindow: use triggerDate → endDate as given (swap feasibility sends only the days that are already planned).
+export type ScheduleOptions = { triggerDate?: Date; endDate?: Date; poolIds?: string[]; keepSmallGroups?: boolean; exactWindow?: boolean };
 
 // The solver's non-working pool (rest days "O" and vacation "V").
 const NON_WORKING_POOL = 'DayOff';
@@ -74,7 +75,9 @@ export async function prepareSchedulePayload(
       startDate = appDay(options.triggerDate);
       // 1. Get the last day of NEXT month
       const defaultEnd = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 2, 0));
-      const endDate = options.endDate && options.endDate > defaultEnd ? options.endDate : defaultEnd;
+      const endDate = options.exactWindow && options.endDate
+        ? appDay(options.endDate)
+        : options.endDate && options.endDate > defaultEnd ? options.endDate : defaultEnd;
 
       // 2. Calculate the difference in days (adding 1 to make it inclusive of the start date)
       const diffTime = endDate.getTime() - startDate.getTime();

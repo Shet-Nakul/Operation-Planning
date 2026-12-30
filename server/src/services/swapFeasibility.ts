@@ -86,11 +86,15 @@ export async function checkSwapFeasibility(organizationId: number, input: SwapFe
   const poolIds = ((staff.pool_assignments as Array<{ pool_id?: string }>) || []).flatMap(a => (a.pool_id ? [a.pool_id] : []));
   if (poolIds.length === 0) throw new SwapFeasibilityError(409, 'This staff member is not assigned to any pool, so there is no roster group to swap within');
 
-  // Same window as a run triggered by a data change: today through the end of next month,
-  // extended to the end of the swap date's month when that is later.
-  const swapDay = new Date(`${input.date}T00:00:00Z`);
-  const endDate = new Date(Date.UTC(swapDay.getUTCFullYear(), swapDay.getUTCMonth() + 1, 0));
-  const payloads = await prepareSchedulePayload(organizationId, { triggerDate: new Date(), endDate, poolIds, keepSmallGroups: true });
+  // The solver needs a planned day for every staff member on every day of the window, so the window is the
+  // unbroken stretch of already-rostered days around the swap date (never before today).
+  const window = await plannedWindow(organizationId, input.date);
+  if (!window) {
+    throw new SwapFeasibilityError(409, `There is no planned roster for ${input.staffId} on ${input.date} yet, so there is nothing to swap`);
+  }
+  const payloads = await prepareSchedulePayload(organizationId, {
+    triggerDate: window.start, endDate: window.end, exactWindow: true, poolIds, keepSmallGroups: true,
+  });
   const payload = payloads.find(p => p.employee_profiles?.[input.staffId]);
   if (!payload) {
     // The payload builder leaves out staff whose roles include none of their pools' primary_role.
@@ -126,6 +130,36 @@ export async function checkSwapFeasibility(organizationId: number, input: SwapFe
     candidates: summarizeSwapScore(feasibility, input.staffId),
     feasibility,
   };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+
+/**
+ * First and last day of the unbroken run of rostered days (any staff member) that contains `date`,
+ * starting no earlier than today. Null when `date` itself has no planned roster.
+ */
+export async function plannedWindow(organizationId: number, date: string): Promise<{ start: Date; end: Date } | null> {
+  const today = appToday();
+  const target = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(target.getTime()) || target < today) return null;
+  const months: Array<{ year: number; month: number }> = [];
+  for (let cursor = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)); cursor <= new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 2, 1)); cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1))) {
+    months.push({ year: cursor.getUTCFullYear(), month: cursor.getUTCMonth() + 1 });
+  }
+  const rows = await prisma.rostering.findMany({ where: { organization_id: organizationId, OR: months }, select: { employee_centric: true } });
+  const planned = new Set<string>();
+  for (const row of rows) {
+    for (const days of Object.values((row.employee_centric ?? {}) as Record<string, Record<string, unknown>>)) {
+      for (const day of Object.keys(days ?? {})) planned.add(day);
+    }
+  }
+  if (!planned.has(date)) return null;
+  let start = target;
+  while (start > today && planned.has(dayKey(new Date(start.getTime() - DAY_MS)))) start = new Date(start.getTime() - DAY_MS);
+  let end = target;
+  while (planned.has(dayKey(new Date(end.getTime() + DAY_MS)))) end = new Date(end.getTime() + DAY_MS);
+  return { start, end };
 }
 
 export function isFutureOrToday(date: string) {

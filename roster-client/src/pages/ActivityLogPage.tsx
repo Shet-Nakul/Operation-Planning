@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { RefreshCw, Search, X, ScrollText, Users, Layers, Eye } from 'lucide-react';
 import { DirectoryPagination } from '../components/ui/DirectoryPagination';
+import CatalogSelect from '../components/ui/CatalogSelect';
 import { cn } from '../lib/utils';
 import { getActivityLogs, type ServerActivityLog } from '../lib/api';
 import { useAppStore } from '../context/AppStoreContext';
@@ -135,20 +136,21 @@ export default function ActivityLogPage() {
             <div className="text-xs font-bold text-slate-500">
               Total: <span className="text-slate-900">{total}</span>
             </div>
-            <select
-              aria-label="Activity events per page"
+            <CatalogSelect
+              ariaLabel="Activity events per page"
               value={String(limit)}
-              onChange={(e) => {
-                const next = Number(e.target.value) || 20;
+              onChange={(value) => {
+                const next = Number(value) || 20;
                 setLimit(next);
                 setPage(1);
               }}
-              className="h-9 px-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="20">20 / page</option>
-              <option value="50">50 / page</option>
-              <option value="100">100 / page</option>
-            </select>
+              options={[
+                { value: '20', label: '20 / page' },
+                { value: '50', label: '50 / page' },
+                { value: '100', label: '100 / page' },
+              ]}
+              className="w-32"
+            />
           </div>
         </div>
 

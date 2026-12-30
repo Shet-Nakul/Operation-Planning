@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ClipboardList, FileText, LogOut, Settings, Users, Briefcase, ScrollText, Hospital, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react';
+import { Building2, CalendarDays, ClipboardList, FileText, LogOut, Settings, Users, Briefcase, ScrollText, Hospital, Package, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react';
 import AuthPage from './pages/AuthPage';
 import StaffPortalPage from './pages/StaffPortalPage';
 import SuperAdminPortal from './pages/SuperAdminPortal';
@@ -8,6 +8,8 @@ import UsersAdminPage from './pages/UsersAdminPage';
 import ActivityLogPage from './pages/ActivityLogPage';
 import SettingsPage from './pages/SettingsPage';
 import OrganizationPage from './pages/OrganizationPage';
+import ResourceStatusPage from './pages/ResourceStatusPage';
+import NonHumanPoolsPage from './pages/NonHumanPoolsPage';
 import { ContractLibrary } from './components/contracts/ContractLibrary';
 import { CreateContract } from './components/contracts/CreateContract';
 import type { Contract, ViewState as ContractView } from './components/contracts/types';
@@ -32,7 +34,7 @@ import {
   subscribeAuthSession, updateStaffById, type ServerPoolDemandMatrixItem, type ServerStaff,
 } from './lib/api';
 
-type Tab = 'pools' | 'staff' | 'contracts' | 'approvals' | 'settings' | 'organization' | 'users' | 'activity';
+type Tab = 'pools' | 'non-human-pools' | 'resources' | 'staff' | 'contracts' | 'approvals' | 'settings' | 'organization' | 'users' | 'activity';
 type Focus = { orgId: number; employeeId: string; dateIso: string; shiftKey: string; poolId: string };
 
 function mapStaff(row: ServerStaff): StaffMember {
@@ -72,6 +74,7 @@ export default function App() {
   const [focus, setFocus] = useState<Focus | null>(null);
   const [poolView, setPoolView] = useState<PoolView>('directory');
   const [poolId, setPoolId] = useState<string | null>(null);
+  const [nonHumanPoolsVisit, setNonHumanPoolsVisit] = useState(0);
   const [rebuild, setRebuild] = useState(false);
   const [draft, setDraft] = useState(EMPTY_HR_POOL_CREATE_DRAFT);
   const [demand, setDemand] = useState<ServerPoolDemandMatrixItem[]>([]);
@@ -137,30 +140,53 @@ export default function App() {
     setPoolView(view);
   };
   const selectedStaff = store.staff.find(member => member.id === staffId);
-  const nav = [
-    { id: 'pools' as const, label: 'Staff pools & rosters', icon: CalendarDays },
-    { id: 'staff' as const, label: 'Staff library', icon: Users },
-    { id: 'contracts' as const, label: 'Staff contracts', icon: FileText },
-    { id: 'approvals' as const, label: 'My team', icon: ClipboardList },
-    { id: 'settings' as const, label: 'Rostering settings', icon: Settings },
-    { id: 'organization' as const, label: 'Organization', icon: Briefcase },
-    { id: 'users' as const, label: 'Users', icon: Briefcase },
-    { id: 'activity' as const, label: 'Activity log', icon: ScrollText },
+  const navGroups = [
+    {
+      label: 'Planning',
+      items: [
+        { id: 'pools' as const, label: 'Staff pools & rosters', icon: CalendarDays },
+        { id: 'non-human-pools' as const, label: 'Non-human pools', icon: Package },
+        { id: 'resources' as const, label: 'Resource availability', icon: Briefcase },
+      ],
+    },
+    {
+      label: 'People',
+      items: [
+        { id: 'staff' as const, label: 'Staff library', icon: Users },
+        { id: 'contracts' as const, label: 'Staff contracts', icon: FileText },
+        { id: 'approvals' as const, label: 'My team', icon: ClipboardList },
+      ],
+    },
+    {
+      label: 'Administration',
+      items: [
+        { id: 'organization' as const, label: 'Organization', icon: Building2 },
+        { id: 'users' as const, label: 'Users', icon: UserRound },
+        { id: 'settings' as const, label: 'Rostering settings', icon: Settings },
+        { id: 'activity' as const, label: 'Activity log', icon: ScrollText },
+      ],
+    },
   ];
   return <div className="min-h-screen bg-slate-50">
     <aside className={`fixed inset-y-0 left-0 z-40 w-20 ${sidebarCollapsed ? '' : 'sm:w-72'} bg-white border-r border-slate-200 flex flex-col px-3 py-6 transition-[width] motion-reduce:transition-none`}>
       <div className="mb-8 px-1"><Brand collapsed={sidebarCollapsed} /></div>
-      <nav aria-label="Rostering navigation" className="flex-1 min-h-0 overflow-y-auto space-y-1">
-        {nav.map(item => <button key={item.id} type="button" onClick={() => {
-          setTab(item.id);
-          if (item.id === 'staff') { setStaffView('directory'); setFocus(null); void loadStaff(); }
-          if (item.id === 'pools') navigatePool('directory');
-          if (item.id === 'contracts') setContractView('LIBRARY');
-        }} aria-label={item.label} title={item.label} aria-current={tab === item.id ? 'page' : undefined}
-          className={`w-full flex items-center gap-3 p-3 rounded-xl text-sm font-bold ${tab === item.id ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'}`}>
-          <item.icon size={20} className="shrink-0" /><span className={sidebarCollapsed ? 'hidden' : 'hidden sm:inline'}>{item.label}</span>
-          {item.id === 'approvals' && approvals.count > 0 && <span className="rounded-full bg-red-600 px-2 text-white">{approvals.count}</span>}
-        </button>)}
+      <nav aria-label="Rostering navigation" className="flex-1 min-h-0 overflow-y-auto space-y-5">
+        {navGroups.map(group => <section key={group.label} aria-label={group.label}>
+          <h2 className={`px-3 pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 ${sidebarCollapsed ? 'hidden' : 'hidden sm:block'}`}>{group.label}</h2>
+          <div className="space-y-1">
+            {group.items.map(item => <button key={item.id} type="button" onClick={() => {
+              setTab(item.id);
+              if (item.id === 'staff') { setStaffView('directory'); setFocus(null); void loadStaff(); }
+              if (item.id === 'pools') navigatePool('directory');
+              if (item.id === 'non-human-pools') setNonHumanPoolsVisit(visit => visit + 1);
+              if (item.id === 'contracts') setContractView('LIBRARY');
+            }} aria-label={item.label} title={item.label} aria-current={tab === item.id ? 'page' : undefined}
+              className={`w-full flex items-center gap-3 p-3 rounded-xl text-sm font-semibold transition-colors ${tab === item.id ? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-100' : 'text-slate-600 hover:bg-slate-50'}`}>
+              <item.icon size={20} className="shrink-0" /><span className={sidebarCollapsed ? 'hidden' : 'hidden sm:inline'}>{item.label}</span>
+              {item.id === 'approvals' && approvals.count > 0 && <span className="rounded-full bg-red-600 px-2 text-white">{approvals.count}</span>}
+            </button>)}
+          </div>
+        </section>)}
       </nav>
       <div className="border-t border-slate-200 pt-4">
         <button type="button" onClick={logout} aria-label="Sign out" title="Sign out" className="flex w-full items-center gap-3 rounded-xl p-3 text-red-700 text-sm font-bold hover:bg-red-50"><LogOut size={20} /><span className={sidebarCollapsed ? 'hidden' : 'hidden sm:inline'}>Sign out</span></button>
@@ -181,6 +207,8 @@ export default function App() {
       <main className="max-w-7xl mx-auto p-4 sm:p-8">
         {approvals.error && <p role="alert" className="mb-4 text-red-700">Unable to refresh approval notifications: {approvals.error}</p>}
         {tab === 'users' && <UsersAdminPage />}
+        {tab === 'non-human-pools' && <NonHumanPoolsPage key={nonHumanPoolsVisit} />}
+        {tab === 'resources' && <ResourceStatusPage />}
         {tab === 'activity' && <ActivityLogPage />}
         {tab === 'settings' && <SettingsPage />}
         {tab === 'organization' && <OrganizationPage onSaved={setOrgName} />}

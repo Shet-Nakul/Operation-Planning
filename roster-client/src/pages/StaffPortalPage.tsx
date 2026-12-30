@@ -77,6 +77,28 @@ export default function StaffPortalPage({ orgName, onLogout, pendingApprovals, n
     return () => { cancelled = true; };
   }, [organizationId, authUser?.email, profileRefresh]);
 
+  // Requests change leave and preferred-shift balances, so reload the record without unmounting the page.
+  useEffect(() => {
+    let latest = 0;
+    const refresh = () => {
+      const current = ++latest;
+      getStaff({ orgId: organizationId }).then(rows => {
+        const email = authUser?.email?.toLowerCase() || '';
+        const match = rows.find(row => (row.email || '').toLowerCase() === email);
+        if (current !== latest || !match) return;
+        setMember(toStaffMember(match));
+        setStaffRecord(match);
+      }).catch(() => { /* keep the current record; the next refresh retries */ });
+    };
+    window.addEventListener('staff-requests-changed', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      latest = -1;
+      window.removeEventListener('staff-requests-changed', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [organizationId, authUser?.email]);
+
   const initials = useMemo(() => (authUser?.first_name || authUser?.email || 'U').slice(0, 1).toUpperCase(), [authUser]);
   const navItems = [
     { id: 'home' as const, label: 'Home', shortLabel: 'Home', icon: Home },

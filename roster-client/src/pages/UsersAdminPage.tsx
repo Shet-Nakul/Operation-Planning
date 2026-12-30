@@ -489,37 +489,35 @@ export default function UsersAdminPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <select
-                aria-label="Filter users by organization"
+              <CatalogSelect
+                ariaLabel="Filter users by organization"
                 value={filterOrgId}
-                onChange={(e) => {
-                  setFilterOrgId(e.target.value);
+                onChange={(value) => {
+                  setFilterOrgId(value);
                   setPage(1);
                 }}
                 disabled={metaLoading}
-                className="h-9 max-w-full px-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-              >
-                <option value="all">All orgs</option>
-                {orgs.map((o) => (
-                  <option key={o.id} value={String(o.id)}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Users per page"
+                options={[
+                  { value: 'all', label: 'All orgs' },
+                  ...orgs.map(org => ({ value: String(org.id), label: org.name })),
+                ]}
+                className="w-48 max-w-full"
+              />
+              <CatalogSelect
+                ariaLabel="Users per page"
                 value={String(limit)}
-                onChange={(e) => {
-                  const next = Number(e.target.value) || 20;
+                onChange={(value) => {
+                  const next = Number(value) || 20;
                   setLimit(next);
                   setPage(1);
                 }}
-                className="h-9 px-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="20">20 / page</option>
-                <option value="50">50 / page</option>
-                <option value="100">100 / page</option>
-              </select>
+                options={[
+                  { value: '20', label: '20 / page' },
+                  { value: '50', label: '50 / page' },
+                  { value: '100', label: '100 / page' },
+                ]}
+                className="w-32"
+              />
             </div>
           </div>
         </div>

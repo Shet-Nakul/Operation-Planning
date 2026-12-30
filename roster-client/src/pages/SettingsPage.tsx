@@ -1,22 +1,24 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CalendarDays, Pencil, Plus, RotateCcw, Save, Settings, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useAppStore } from '../context/AppStoreContext';
 import { apiFetch, createForbiddenPatternRecord, getContracts, getForbiddenPatternRecords, getOrgGlobalSettings, updateForbiddenPatternRecord, upsertOrgGlobalSettings, type ServerContract, type ServerForbiddenPatternRecord } from '../lib/api';
+import { ApiError } from '../services/api-core';
 import { DEFAULT_FORBIDDEN_PATTERNS } from '../types/settings';
 import { toSolverForbiddenPatterns } from '../lib/forbiddenPatterns';
 import { useConfirm } from '../components/ui/ConfirmDialog';
+import CatalogSelect from '../components/ui/CatalogSelect';
 import { contractUsageByKey, deriveLeaveEntitlementKey, deriveYearlyLeaveEntitlementKey, entitlementPeriodOf, entitlementUnit, unlinkedContractLeaveKeys, withEntitlementPeriod, type EntitlementPeriod } from '../lib/leaveEntitlements';
 
 type Catalog = 'shift' | 'leave_types' | 'departments' | 'wards' | 'skills' | 'specializations' | 'roles';
 type CatalogRow = { id: number; name: string; alias?: string; start_time?: string; end_time?: string; description?: string | null; status?: string | null; entitlement_key?: string | null; effective_from?: string | null };
-const catalogs: { value: Catalog; label: string; description: string }[] = [
-  { value: 'roles', label: 'Roles', description: 'Role labels used across staff rostering.' },
-  { value: 'specializations', label: 'Specializations', description: 'Clinical specialties attached to staff.' },
-  { value: 'skills', label: 'Skills', description: 'Capabilities and competencies available for assignments.' },
-  { value: 'departments', label: 'Departments', description: 'Operational departments used by planning and reporting.' },
-  { value: 'wards', label: 'Wards', description: 'Wards staff can be assigned to, independent of departments and pools.' },
-  { value: 'leave_types', label: 'Leave Types', description: 'Leave categories available for staff requests.' },
-  { value: 'shift', label: 'Shifts', description: 'Named shift templates with hours and short codes.' },
+const catalogs: { value: Catalog; label: string; singular: string; description: string }[] = [
+  { value: 'roles', label: 'Roles', singular: 'Role', description: 'Role labels used across staff rostering.' },
+  { value: 'specializations', label: 'Specializations', singular: 'Specialization', description: 'Clinical specialties attached to staff.' },
+  { value: 'skills', label: 'Skills', singular: 'Skill', description: 'Capabilities and competencies available for assignments.' },
+  { value: 'departments', label: 'Departments', singular: 'Department', description: 'Operational departments used by planning and reporting.' },
+  { value: 'wards', label: 'Wards', singular: 'Ward', description: 'Wards staff can be assigned to, independent of departments and pools.' },
+  { value: 'leave_types', label: 'Leave Types', singular: 'Leave Type', description: 'Leave categories available for staff requests.' },
+  { value: 'shift', label: 'Shifts', singular: 'Shift', description: 'Named shift templates with hours and short codes.' },
 ];
 const empty = { name: '', alias: '', start_time: '', end_time: '', description: '', status: 'ACTIVE', entitlement_key: '', entitlement_period: 'yearly' as EntitlementPeriod, entitlement_source: 'new' as 'new' | 'existing', existing_key: '', effective_from: '' };
 // "existing" links to a key already on contracts. Otherwise new leave types derive their key from the name,
@@ -27,9 +29,31 @@ function leaveTypeKeyFor(form: typeof empty, editing: boolean): string | null {
     ? withEntitlementPeriod(form.entitlement_key, form.entitlement_period)
     : deriveLeaveEntitlementKey(form.name, form.entitlement_period);
 }
-const input = 'w-full min-w-0 bg-slate-50 border-none border-b-2 border-slate-100 focus:border-primary focus:ring-0 rounded-t-xl px-4 py-3 text-sm font-bold normal-case tracking-normal outline-none';
-const editInput = 'w-full min-w-0 bg-white border border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold normal-case tracking-normal outline-none focus:ring-2 focus:ring-primary/20';
-const fieldLabel = 'block space-y-1.5 text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider';
+const fieldLabel = 'flex flex-col gap-1.5 text-xs font-bold text-slate-700';
+const input = 'w-full min-w-0 min-h-12 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-900 shadow-xs outline-none transition hover:border-slate-400 focus:border-primary focus:ring-4 focus:ring-primary/10';
+const select = '[&>button]:rounded-xl [&>button]:border [&>button]:border-solid [&>button]:border-slate-300 [&>button]:bg-white [&>button]:text-sm [&>button]:shadow-xs [&>button:hover]:border-slate-400 [&>button:focus]:border-primary';
+const choiceCard = 'flex cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 transition hover:border-slate-400 has-checked:border-primary has-checked:bg-primary/5 has-checked:text-primary has-focus-visible:ring-4 has-focus-visible:ring-primary/10';
+const fieldHint = 'block text-xs font-medium text-slate-600';
+
+function CatalogFormDialog({ title, description, editing, onClose, children }: { title: string; description: string; editing: boolean; onClose: () => void; children: ReactNode }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  // Closing in a layout cleanup, while the dialog is still attached, returns focus to the button that opened it.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('form input')?.focus();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={dialogRef} aria-labelledby="catalog-form-title" onCancel={event => { event.preventDefault(); onClose(); }}
+    className="m-auto w-[92vw] max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl backdrop:bg-black/50">
+    <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
+      <div className="flex min-w-0 items-center gap-4"><span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">{editing ? <Pencil size={20} /> : <Plus size={20} />}</span><div className="min-w-0"><h2 id="catalog-form-title" className="text-lg font-bold text-slate-900">{title}</h2><p className="mt-0.5 text-sm text-slate-600">{description}</p></div></div>
+      <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900"><X size={18} /></button>
+    </div>
+    {children}
+  </dialog>;
+}
 
 export default function SettingsPage() {
   const { activeOrgId, pushToast, refreshSettings } = useAppStore();
@@ -38,6 +62,8 @@ export default function SettingsPage() {
   const [rows, setRows] = useState<CatalogRow[]>([]);
   const [form, setForm] = useState(empty);
   const [editId, setEditId] = useState<number | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -96,17 +122,32 @@ export default function SettingsPage() {
     return () => { cancelled = true; };
   }, [activeOrgId]);
 
+  const openCreate = () => { setEditId(null); setForm(empty); setFormError(''); setFormOpen(true); };
+  const openEdit = (row: CatalogRow) => {
+    setEditId(row.id);
+    setForm({
+      name: row.name, alias: row.alias || '', start_time: row.start_time || '', end_time: row.end_time || '',
+      description: row.description || '', status: (row.status || 'ACTIVE').toUpperCase(),
+      entitlement_key: row.entitlement_key || '', entitlement_period: entitlementPeriodOf(row.entitlement_key) ?? 'yearly',
+      entitlement_source: 'new', existing_key: '',
+      effective_from: row.effective_from ? String(row.effective_from).slice(0, 10) : '',
+    });
+    setFormError('');
+    setFormOpen(true);
+  };
+  const closeForm = () => { if (!busy) setFormOpen(false); };
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!form.name.trim() || (catalog === 'shift' && (!form.alias.trim() || !form.start_time || !form.end_time))) return;
     const leaveTypeKey = catalog === 'leave_types' ? leaveTypeKeyFor(form, editId !== null) : null;
     if (catalog === 'leave_types' && !leaveTypeKey) {
-      setError(form.entitlement_source === 'existing'
+      setFormError(form.entitlement_source === 'existing'
         ? 'Select the contract entitlement to link this leave type to.'
         : 'The name must contain letters or digits so an entitlement key can be generated.');
       return;
     }
-    setBusy(true); setError('');
+    setBusy(true); setFormError('');
     try {
       const body = catalog === 'shift'
         ? { name: form.name.trim(), alias: form.alias.trim(), start_time: form.start_time, end_time: form.end_time, description: form.description }
@@ -122,15 +163,20 @@ export default function SettingsPage() {
         method: editId === null ? 'POST' : 'PUT',
         body: JSON.stringify(editId === null ? { ...body, organization_id: activeOrgId } : { ...body, status: form.status }),
       });
-      setForm(empty); setEditId(null); await loadCatalog(); refreshSettings(); pushToast('Catalog saved.');
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to save catalog'); }
+      setFormOpen(false); await loadCatalog(); refreshSettings(); pushToast('Catalog saved.');
+    } catch (reason) { setFormError(reason instanceof Error ? reason.message : 'Unable to save catalog'); }
     finally { setBusy(false); }
   };
   const remove = async (row: CatalogRow) => {
     if (!await confirm({ title: 'Delete catalog entry?', message: <>Delete <span className="font-semibold">{row.name}</span>? This cannot be undone.</>, confirmLabel: 'Delete', tone: 'danger' })) return;
     setBusy(true); setError('');
     try { await apiFetch(`/api/catalogs/${catalog}/${row.id}`, { method: 'DELETE' }); await loadCatalog(); refreshSettings(); pushToast('Catalog entry deleted.'); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to delete catalog entry'); }
+    catch (reason) {
+      const message = reason instanceof Error ? reason.message : 'Unable to delete catalog entry';
+      setError(catalog === 'wards' && reason instanceof ApiError && reason.status === 409
+        ? `${message} Remove the ward from staff and pools, or set it inactive instead.`
+        : message);
+    }
     finally { setBusy(false); }
   };
   const saveHorizon = async () => {
@@ -158,39 +204,46 @@ export default function SettingsPage() {
   const currentCatalog = catalogs.find(item => item.value === catalog)!;
   const contractUsage = contractUsageByKey(contracts);
   const enabledPatternCount = patterns.filter(pattern => Boolean(pattern.active ?? pattern.enabled ?? true)).length;
-  const catalogForm = (editing: boolean) => {
+  const catalogForm = () => {
+    const editing = editId !== null;
     const generatedLeaveKey = leaveTypeKeyFor(form, editing);
     const linkableKeys = unlinkedContractLeaveKeys(contracts, rows);
     const setSource = (source: 'new' | 'existing') => setForm({ ...form, entitlement_source: source, existing_key: '' });
-    return <form onSubmit={save} className={editing ? 'space-y-3' : catalog === 'shift' ? 'bg-white rounded-2xl p-6 space-y-4 border border-slate-100 shadow-sm' : 'space-y-3'}>
-    {catalog === 'shift' && !editing && <h5 className="text-sm font-bold text-primary uppercase tracking-wider">Create Shift</h5>}
-    <div className={`grid grid-cols-1 gap-3 ${catalog === 'shift' ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
-      <label className={fieldLabel}>Name<input required className={editing ? editInput : input} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
-      {catalog === 'shift' ? <>
-        <label className={fieldLabel}>Short Code<input required className={editing ? editInput : input} value={form.alias} onChange={event => setForm({ ...form, alias: event.target.value })} /></label>
-        <label className={fieldLabel}>Start<input required type="time" className={editing ? editInput : input} value={form.start_time} onChange={event => setForm({ ...form, start_time: event.target.value })} /></label>
-        <label className={fieldLabel}>End<input required type="time" className={editing ? editInput : input} value={form.end_time} onChange={event => setForm({ ...form, end_time: event.target.value })} /></label>
-        <label className={`${fieldLabel} md:col-span-2`}>Description (optional)<textarea rows={3} className={`${editing ? editInput : input} resize-none`} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>
-      </> : catalog === 'leave_types' ? <>
-        <div className={`${fieldLabel} md:col-span-3`}>Entitlement
-          <div className="flex flex-wrap gap-4 normal-case tracking-normal text-xs font-bold text-slate-700">
-            <label className="inline-flex items-center gap-2"><input type="radio" name={`entitlement-source-${editing ? 'edit' : 'new'}`} checked={form.entitlement_source === 'new'} onChange={() => setSource('new')} />{editing ? 'Keep this leave type\u2019s entitlement' : 'New entitlement'}</label>
-            <label className="inline-flex items-center gap-2"><input type="radio" name={`entitlement-source-${editing ? 'edit' : 'new'}`} checked={form.entitlement_source === 'existing'} onChange={() => setSource('existing')} />Link to existing contract entitlement</label>
-          </div>
-        </div>
-        {form.entitlement_source === 'new'
-          ? <label className={fieldLabel}>Entitlement Period<select className={editing ? editInput : input} value={form.entitlement_period} onChange={event => setForm({ ...form, entitlement_period: event.target.value as EntitlementPeriod })}><option value="yearly">Yearly</option><option value="monthly">Monthly</option></select><span className="normal-case tracking-normal text-[11px] font-medium text-slate-500">Entitlement key: <span className="font-mono text-slate-700 break-all">{generatedLeaveKey || 'Enter a name to generate a key'}</span>{editing && <span className="block">The key stays the same when you rename this leave type.</span>}</span></label>
-          : <label className={fieldLabel}>Contract Entitlement<select className={editing ? editInput : input} value={form.existing_key} onChange={event => setForm({ ...form, existing_key: event.target.value })}><option value="">{linkableKeys.length ? 'Select an entitlement...' : 'No unlinked contract entitlements'}</option>{linkableKeys.map(item => <option key={item.key} value={item.key}>{item.key} ({entitlementUnit(item.key)}, {item.contracts} contract{item.contracts === 1 ? '' : 's'})</option>)}</select><span className="normal-case tracking-normal text-[11px] font-medium text-slate-500">Requests for this leave type will deduct from the balance staff already hold under this key.{contractsError && <span className="block text-red-700">Unable to load contracts: {contractsError}</span>}</span></label>}
-        <label className={fieldLabel}>Effective From<input type="date" className={editing ? editInput : input} value={form.effective_from} onChange={event => setForm({ ...form, effective_from: event.target.value })} /></label>
-        <label className={`${fieldLabel} md:col-span-3`}>Description (optional)<input className={editing ? editInput : input} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>
-      </> : catalog !== 'roles' && <label className={`${fieldLabel} md:col-span-2`}>Description (optional)<input className={editing ? editInput : input} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>}
-      {editing && <label className={`${fieldLabel} ${catalog === 'shift' ? 'md:col-span-2' : 'md:col-span-3'}`}>Status<select className={editInput} value={form.status} onChange={event => setForm({ ...form, status: event.target.value })}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label>}
-    </div>
-    <div className={editing ? 'flex gap-2' : ''}>
-      <button disabled={busy} className={`inline-flex items-center justify-center gap-2 bg-primary text-on-primary px-4 py-3 rounded-2xl text-sm font-black hover:opacity-90 disabled:opacity-60 ${editing ? '' : 'w-full'}`}>{editing ? <Save size={16} /> : <Plus size={16} />}{editing ? 'Save changes' : 'Add'}</button>
-      {editing && <button type="button" disabled={busy} className="inline-flex items-center justify-center gap-2 bg-slate-200 text-slate-700 px-4 py-3 rounded-2xl text-sm font-black hover:bg-slate-300 disabled:opacity-60" onClick={() => { setEditId(null); setForm(empty); }}><X size={16} />Cancel</button>}
-    </div>
-  </form>;
+    const optional = <span className="font-normal text-slate-500">(optional)</span>;
+    const required = <span className="text-rose-600">*</span>;
+    return <form onSubmit={save}>
+      <div className="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2">
+        {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 sm:col-span-2">{formError}</p>}
+        <label className={`${fieldLabel} ${catalog === 'shift' ? '' : 'sm:col-span-2'}`}><span>Name {required}</span><input required className={input} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
+        {catalog === 'shift' && <>
+          <label className={fieldLabel}><span>Short code {required}</span><input required className={input} value={form.alias} onChange={event => setForm({ ...form, alias: event.target.value })} /></label>
+          <label className={fieldLabel}><span>Start {required}</span><input required type="time" className={input} value={form.start_time} onChange={event => setForm({ ...form, start_time: event.target.value })} /></label>
+          <label className={fieldLabel}><span>End {required}</span><input required type="time" className={input} value={form.end_time} onChange={event => setForm({ ...form, end_time: event.target.value })} /></label>
+        </>}
+        {catalog === 'leave_types' && <>
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="text-xs font-bold text-slate-700">Entitlement</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={choiceCard}><input type="radio" name="entitlement-source" className="h-4 w-4 shrink-0 accent-primary" checked={form.entitlement_source === 'new'} onChange={() => setSource('new')} />{editing ? 'Keep this leave type\u2019s entitlement' : 'New entitlement'}</label>
+              <label className={choiceCard}><input type="radio" name="entitlement-source" className="h-4 w-4 shrink-0 accent-primary" checked={form.entitlement_source === 'existing'} onChange={() => setSource('existing')} />Link to existing contract entitlement</label>
+            </div>
+          </fieldset>
+          {form.entitlement_source === 'new'
+            ? <label className={fieldLabel}><span>Entitlement period</span><CatalogSelect className={select} value={form.entitlement_period} onChange={value => setForm({ ...form, entitlement_period: value as EntitlementPeriod })} options={[{ value: 'yearly', label: 'Yearly' }, { value: 'monthly', label: 'Monthly' }]} /><span className={fieldHint}>Entitlement key: <span className="font-mono text-slate-800 break-all">{generatedLeaveKey || 'Enter a name to generate a key'}</span>{editing && <span className="block">The key stays the same when you rename this leave type.</span>}</span></label>
+            : <label className={fieldLabel}><span>Contract entitlement {required}</span><CatalogSelect className={select} value={form.existing_key} onChange={value => setForm({ ...form, existing_key: value })} options={[
+              { value: '', label: linkableKeys.length ? 'Select an entitlement...' : 'No unlinked contract entitlements' },
+              ...linkableKeys.map(item => ({ value: item.key, label: `${item.key} (${entitlementUnit(item.key)}, ${item.contracts} contract${item.contracts === 1 ? '' : 's'})` })),
+            ]} /><span className={fieldHint}>Requests for this leave type will deduct from the balance staff already hold under this key.{contractsError && <span className="block text-red-700">Unable to load contracts: {contractsError}</span>}</span></label>}
+          <label className={fieldLabel}><span>Effective from</span><input type="date" className={input} value={form.effective_from} onChange={event => setForm({ ...form, effective_from: event.target.value })} /></label>
+        </>}
+        {editing && <label className={`${fieldLabel} sm:col-span-2`}><span>Status</span><CatalogSelect className={select} value={form.status} onChange={value => setForm({ ...form, status: value })} options={[{ value: 'ACTIVE', label: 'Active' }, { value: 'INACTIVE', label: 'Inactive' }]} /></label>}
+        {catalog !== 'roles' && <label className={`${fieldLabel} sm:col-span-2`}><span>Description {optional}</span><textarea rows={3} className={`${input} resize-none`} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>}
+      </div>
+      <div className="flex justify-end gap-3 border-t border-slate-200 bg-white px-6 py-4">
+        <button type="button" disabled={busy} onClick={closeForm} className="rounded-xl bg-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-300 disabled:opacity-60">Cancel</button>
+        <button disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-on-primary hover:opacity-90 disabled:opacity-60">{editing ? <Save size={16} /> : <Plus size={16} />}{busy ? 'Saving…' : editing ? 'Save changes' : `Add ${currentCatalog.singular.toLowerCase()}`}</button>
+      </div>
+    </form>;
   };
   return <div className="max-w-7xl mx-auto space-y-6">
     <header className="rounded-[2rem] border border-slate-200 bg-white shadow-sm p-6 lg:p-8">
@@ -221,26 +274,27 @@ export default function SettingsPage() {
       </div>
       <div className="p-6 lg:p-8 grid gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
         <nav aria-label="Catalog navigation" className="rounded-[1.75rem] border border-slate-200 bg-white p-3 h-fit xl:sticky xl:top-28">
-          <p className="px-3 pb-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Catalog Navigation</p>
-          <div className="space-y-0.5">{catalogs.map(item => <button key={item.value} type="button" onClick={() => { setCatalog(item.value); setForm(empty); setEditId(null); }} aria-current={catalog === item.value ? 'page' : undefined} className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-lg text-sm font-medium text-left transition-all border-l-[3px] ${catalog === item.value ? 'bg-primary/8 text-primary shadow-sm border-primary -ml-px pl-[13px]' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 border-transparent'}`}><span>{item.label}</span>{catalog === item.value && !loading && !error && <span className="text-xs font-bold">{rows.length}</span>}</button>)}</div>
+          <p className="px-3 pt-1 pb-3 text-[11px] font-black uppercase tracking-widest text-slate-600">Catalog Navigation</p>
+          <div className="space-y-1">{catalogs.map(item => <button key={item.value} type="button" onClick={() => setCatalog(item.value)} aria-current={catalog === item.value ? 'page' : undefined} className={`w-full flex items-center justify-between gap-3 p-3 rounded-xl text-sm text-left transition-colors ${catalog === item.value ? 'bg-blue-50 font-bold text-blue-700 ring-1 ring-inset ring-blue-100' : 'font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`}><span>{item.label}</span>{catalog === item.value && !loading && !error && <span className="text-xs font-bold">{rows.length}</span>}</button>)}</div>
         </nav>
         <section className="min-w-0 space-y-4">
-          <h3 className="text-sm font-black text-slate-900">{currentCatalog.label}</h3>
-          {editId === null && catalogForm(false)}
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-base font-black text-slate-900">{currentCatalog.label}</h3>
+            <button type="button" onClick={openCreate} disabled={loading || busy} className="inline-flex items-center gap-2 rounded-2xl bg-primary px-4 py-2.5 text-sm font-bold text-on-primary hover:opacity-90 disabled:opacity-60"><Plus size={16} />Add {currentCatalog.singular.toLowerCase()}</button>
+          </div>
           <div className="space-y-3">
-            {catalog === 'shift' && <h4 className="text-sm font-black text-slate-900">Existing Shifts</h4>}
             {loading ? <p role="status" className="text-sm text-slate-500">Loading catalog...</p> : <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {rows.map(row => <div key={row.id} className={`p-4 rounded-2xl bg-slate-50 border border-slate-100 overflow-hidden ${(row.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'opacity-70 grayscale' : ''}`}>
-                {editId === row.id ? catalogForm(true) : <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0"><p className="font-black text-slate-900 break-words">{row.name} {catalog === 'shift' && <span className="text-xs font-mono text-slate-500">({row.alias})</span>}</p>{catalog === 'shift' && <p className="text-xs font-mono text-slate-500">{row.start_time}–{row.end_time}</p>}{catalog === 'leave_types' && <><p className="text-xs text-slate-500 mt-1"><span className="mr-2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase text-blue-700">{entitlementPeriodOf(row.entitlement_key) === 'monthly' ? 'Monthly' : 'Yearly'}</span><span className="font-mono break-words">{row.entitlement_key || deriveYearlyLeaveEntitlementKey(row.name) || 'No entitlement key'}</span></p>{(() => { const used = row.entitlement_key ? contractUsage.get(row.entitlement_key) ?? 0 : 0; return used ? <p className="text-xs text-slate-500 font-medium mt-1">On {used} contract{used === 1 ? '' : 's'}</p> : <p className="text-xs text-amber-700 font-bold mt-1">Not on any contract — approved requests won't deduct</p>; })()}{row.effective_from && <p className="text-xs text-slate-500 font-medium mt-1">Effective from {String(row.effective_from).slice(0, 10)}</p>}</>}{row.description && <p className="text-xs text-slate-500 font-medium mt-1 break-words">{row.description}</p>}</div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button type="button" disabled={busy} title={`Edit ${row.name}`} aria-label={`Edit ${row.name}`} className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50 disabled:opacity-60" onClick={() => { setEditId(row.id); setForm({ name: row.name, alias: row.alias || '', start_time: row.start_time || '', end_time: row.end_time || '', description: row.description || '', status: (row.status || 'ACTIVE').toUpperCase(), entitlement_key: row.entitlement_key || '', entitlement_period: entitlementPeriodOf(row.entitlement_key) ?? 'yearly', entitlement_source: 'new', existing_key: '', effective_from: row.effective_from ? String(row.effective_from).slice(0, 10) : '' }); }}><Pencil size={16} /></button>
+                    <button type="button" disabled={busy} title={`Edit ${row.name}`} aria-label={`Edit ${row.name}`} className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-700 hover:bg-slate-50 disabled:opacity-60" onClick={() => openEdit(row)}><Pencil size={16} /></button>
                     <button type="button" disabled={busy} title={`Delete ${row.name}`} aria-label={`Delete ${row.name}`} className="p-2 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-error hover:bg-error-container disabled:opacity-60" onClick={() => void remove(row)}><Trash2 size={16} /></button>
                   </div>
-                </div>}
+                </div>
                 {(row.status || 'ACTIVE').toUpperCase() === 'INACTIVE' && <div className="mt-4 -mx-4 -mb-4 px-4 py-2 bg-rose-600 text-white text-xs font-black">Deactivated</div>}
               </div>)}
-              {!rows.length && !error && <p className="text-sm text-slate-400 font-medium">No {currentCatalog.label.toLowerCase()} yet.</p>}
+              {!rows.length && !error && <p className="text-sm text-slate-600 font-medium">No {currentCatalog.label.toLowerCase()} yet.</p>}
             </div>}
           </div>
         </section>
@@ -276,6 +330,7 @@ export default function SettingsPage() {
         </div>
       </div>
     </section>}
+    {formOpen && <CatalogFormDialog title={`${editId === null ? 'Add' : 'Edit'} ${currentCatalog.singular.toLowerCase()}`} description={currentCatalog.description} editing={editId !== null} onClose={closeForm}>{catalogForm()}</CatalogFormDialog>}
     {confirmDialog}
   </div>;
 }

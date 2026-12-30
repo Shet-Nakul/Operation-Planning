@@ -975,15 +975,15 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
                   {/* Add Row */}
                   <div className="grid grid-cols-12 gap-4 items-center bg-slate-50/50 p-4 rounded-xl border border-dashed border-slate-200 mt-6">
                     <div className="col-span-2">
-                      <select
-                        className="w-full bg-white border border-slate-200 rounded-lg py-2 px-2 text-[9px] font-bold uppercase focus:ring-2 focus:ring-blue-500/20"
+                      <CatalogSelect
                         value={newRole.type}
-                        onChange={(e) => setNewRole({ ...newRole, type: e.target.value as any })}
-                      >
-                        <option value="CLINICAL">CLINICAL</option>
-                        <option value="RESEARCH">RESEARCH</option>
-                        <option value="TEACHING">TEACHING</option>
-                      </select>
+                        onChange={(value) => setNewRole({ ...newRole, type: value as typeof newRole.type })}
+                        options={[
+                          { value: 'CLINICAL', label: 'CLINICAL' },
+                          { value: 'RESEARCH', label: 'RESEARCH' },
+                          { value: 'TEACHING', label: 'TEACHING' },
+                        ]}
+                      />
                     </div>
                     <div className="col-span-6">
                       <input
@@ -1044,53 +1044,41 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
                         </div>
 
                         <div className="relative">
-                          <select
-                            className="w-full h-11 pl-4 pr-11 rounded-xl bg-slate-50 border border-slate-200 focus:ring-2 focus:ring-blue-500/20 outline-none text-sm font-bold text-slate-900 appearance-none"
+                          <CatalogSelect
                             value={poolValue}
-                            onChange={(e) => {
-                              const value = String(e.target.value ?? '').trim();
+                            onChange={(value) => {
+                              const trimmedValue = String(value ?? '').trim();
                               setWeeklyPoolTemplate((prev) => ({
                                 ...(prev || {}),
-                                [key]: { pool: value ? value : null, shift: String((prev as any)?.[key]?.shift ?? shiftValue).toUpperCase() || 'O' },
+                                [key]: { pool: trimmedValue ? trimmedValue : null, shift: String((prev as any)?.[key]?.shift ?? shiftValue).toUpperCase() || 'O' },
                               }));
                             }}
                             disabled={poolChoices.length === 0}
-                          >
-                            <option value="">No pool</option>
-                            {poolChoices.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown
-                            size={16}
-                            className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
+                            options={[
+                              { value: '', label: 'No pool' },
+                              ...poolChoices.map(pool => ({ value: pool.id, label: pool.name })),
+                            ]}
+                            className="w-full"
                           />
                         </div>
 
                         <div className="relative">
-                          <select
-                            className="w-full h-11 pl-4 pr-11 rounded-xl bg-slate-50 border border-slate-200 focus:ring-2 focus:ring-blue-500/20 outline-none text-sm font-bold text-slate-900 appearance-none"
+                          <CatalogSelect
                             value={shiftValue}
-                            onChange={(e) => {
-                              const value = String(e.target.value ?? '').trim().toUpperCase();
+                            onChange={(value) => {
+                              const normalizedValue = String(value ?? '').trim().toUpperCase();
                               setWeeklyPoolTemplate((prev) => ({
                                 ...(prev || {}),
-                                [key]: { pool: (prev as any)?.[key]?.pool ?? entry.pool ?? fallbackPool, shift: value || 'O' },
+                                [key]: { pool: (prev as any)?.[key]?.pool ?? entry.pool ?? fallbackPool, shift: normalizedValue || 'O' },
                               }));
                             }}
                             disabled={shiftChoices.length === 0}
-                          >
-                            {shiftChoices.map((s) => (
-                              <option key={s.alias} value={s.alias}>
-                                {s.alias === 'O' ? 'O (Off)' : `${s.alias}${s.name ? ` — ${s.name}` : ''}`}
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown
-                            size={16}
-                            className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
+                            options={shiftChoices.map(shift => ({
+                              value: shift.alias,
+                              label: shift.alias === 'O' ? 'O (Off)' : `${shift.alias}${shift.name ? ` — ${shift.name}` : ''}`,
+                            }))}
+                            emptyLabel="No shifts available"
+                            className="w-full"
                           />
                         </div>
                       </div>
@@ -1245,22 +1233,16 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
               <label className="text-xs font-bold uppercase tracking-wider text-slate-500">Add to Pool</label>
               <div className="flex gap-3">
                 <div className="relative flex-1">
-                  <select 
-                    className="w-full bg-slate-50 border-none rounded-2xl h-14 px-5 text-sm font-bold focus:ring-2 focus:ring-blue-500/20 appearance-none transition-all"
+                  <CatalogSelect
                     value={selectedPoolId}
-                    onChange={(e) => setSelectedPoolId(e.target.value)}
+                    onChange={setSelectedPoolId}
                     disabled={poolsLoading || poolOptions.length === 0}
-                  >
-                    <option value="">
-                      {poolsLoading ? 'Loading pools…' : poolOptions.length === 0 ? 'Select staff department first' : 'Select a pool...'}
-                    </option>
-                    {poolOptions.map(pool => (
-                      <option key={pool.id} value={pool.id}>{pool.name}</option>
-                    ))}
-                  </select>
-                  <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none">
-                    <Plus size={16} className="text-slate-400 rotate-45" />
-                  </div>
+                    options={[
+                      { value: '', label: poolsLoading ? 'Loading pools…' : poolOptions.length === 0 ? 'Select staff department first' : 'Select a pool...' },
+                      ...poolOptions.map(pool => ({ value: pool.id, label: pool.name })),
+                    ]}
+                    className="w-full"
+                  />
                 </div>
                 <button 
                   onClick={handleAddPool}
@@ -1322,30 +1304,23 @@ export default function CreateProfile({ onAdd, onCancel }: CreateProfileProps) {
             <div className="space-y-6">
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">Day of the Week</label>
-                <select 
-                  className="w-full bg-slate-50 border-none rounded-xl h-12 focus:ring-2 focus:ring-blue-500"
+                <CatalogSelect
                   value={newBlock.day}
-                  onChange={(e) => setNewBlock(prev => ({ ...prev, day: e.target.value }))}
-                >
-                  {days.map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
+                  onChange={(value) => setNewBlock(prev => ({ ...prev, day: value }))}
+                  options={days.map(day => ({ value: day, label: day }))}
+                  className="w-full"
+                />
               </div>
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">Assigned Role</label>
-                <select 
-                  className="w-full bg-slate-50 border-none rounded-xl h-12 focus:ring-2 focus:ring-blue-500"
+                <CatalogSelect
                   value={newBlock.role}
-                  onChange={(e) => setNewBlock(prev => ({ ...prev, role: e.target.value }))}
+                  onChange={(value) => setNewBlock(prev => ({ ...prev, role: value }))}
                   disabled={scheduleRoleOptions.length === 0}
-                >
-                  {scheduleRoleOptions.length === 0 ? (
-                    <option value="">Add a resource role first</option>
-                  ) : (
-                    scheduleRoleOptions.map((label) => (
-                      <option key={label} value={label}>{label}</option>
-                    ))
-                  )}
-                </select>
+                  options={scheduleRoleOptions.map(label => ({ value: label, label }))}
+                  emptyLabel="Add a resource role first"
+                  className="w-full"
+                />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">

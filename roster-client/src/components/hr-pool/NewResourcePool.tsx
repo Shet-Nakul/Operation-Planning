@@ -377,15 +377,16 @@ export const NewResourcePool: React.FC<NewResourcePoolProps> = ({
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="new-pool-ward" className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Ward (optional)</label>
-                <select
+                <CatalogSelect
                   id="new-pool-ward"
                   value={wardId}
-                  onChange={(e) => patchDraft({ wardId: e.target.value })}
-                  className="w-full bg-slate-50 border-b-2 border-slate-100 focus:border-primary text-slate-900 font-medium px-4 py-3 rounded-t-xl outline-none"
-                >
-                  <option value="">No ward</option>
-                  {wardOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
+                  onChange={(value) => patchDraft({ wardId: value })}
+                  options={[
+                    { value: '', label: 'No ward' },
+                    ...wardOptions,
+                  ]}
+                  className="w-full"
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-400 uppercase px-1 tracking-wider">Location</label>

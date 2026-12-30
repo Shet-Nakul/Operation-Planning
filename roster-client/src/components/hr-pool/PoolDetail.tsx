@@ -32,6 +32,7 @@ import { getPoolRostering, getRosteringProcessState, type ServerPoolRosteringByD
 import { useAppStore } from '../../context/AppStoreContext';
 import { PoolMembersTable } from './PoolMembersTable';
 import { activeCatalogOptions } from '../../lib/staffAssignments';
+import CatalogSelect from '../ui/CatalogSelect';
 
 type PoolDetailProps = {
   poolId: string;
@@ -617,23 +618,23 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
               {departmentLabel} • {(detail?.location ?? '—')}
             </p>
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-3 md:flex-nowrap md:shrink-0">
             {onOpenAttendance && <button
               type="button"
               onClick={onOpenAttendance}
-              className="px-5 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold flex items-center gap-2 hover:bg-slate-50 transition-all"
+              className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 transition-all hover:bg-slate-50"
             >
               <ClipboardCheck className="w-4 h-4" /> Attendance
             </button>}
             <button
               onClick={onEditDemand}
-              className="px-5 py-3 rounded-xl bg-slate-100 text-slate-700 font-bold flex items-center gap-2 hover:bg-slate-200 transition-all"
+              className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700 transition-all hover:bg-slate-200"
             >
               <Edit className="w-4 h-4" /> Edit Config
             </button>
             <button
               onClick={() => setAssignOpen(true)}
-              className="px-5 py-3 rounded-xl bg-gradient-to-br from-blue-700 to-blue-800 text-white font-bold flex items-center gap-2 shadow-lg shadow-blue-700/20 hover:scale-[1.02] transition-all"
+              className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-br from-blue-700 to-blue-800 px-4 text-sm font-bold text-white shadow-lg shadow-blue-700/20 transition-all hover:scale-[1.02]"
             >
               <Plus className="w-4 h-4" /> Assign Resource
             </button>
@@ -728,16 +729,17 @@ export const PoolDetail: React.FC<PoolDetailProps> = ({ poolId, onBack, onEditDe
           <section className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
             <label htmlFor="pool-detail-ward" className="block text-sm font-bold text-slate-900 mb-2">Pool ward</label>
             <div className="flex flex-wrap gap-3">
-              <select
+              <CatalogSelect
                 id="pool-detail-ward"
                 value={selectedWardId}
-                onChange={(e) => setSelectedWardId(e.target.value)}
+                onChange={setSelectedWardId}
                 disabled={savingWard}
-                className="min-w-48 flex-1 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">No ward</option>
-                {wardOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+                options={[
+                  { value: '', label: 'No ward' },
+                  ...wardOptions,
+                ]}
+                className="min-w-48 flex-1"
+              />
               <button
                 type="button"
                 onClick={saveWard}

@@ -156,6 +156,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
   <a class="sb-link" href="#triggers"><span class="sb-dot" style="background:var(--out)"></span>What triggers re-solving</a>
   <div class="sb-grp">Reference</div>
   <a class="sb-link" href="#endpoints"><span class="sb-dot" style="background:var(--staff)"></span>Endpoint catalogue</a>
+  <a class="sb-link" href="#seed"><span class="sb-dot" style="background:var(--staff)"></span>Seed data</a>
   <a class="sb-link" href="#gaps"><span class="sb-dot" style="background:var(--surg)"></span>Known gaps</a>
   <div class="sb-grp">Deep dives</div>
   <a class="sb-link" href="data-model.html"><span class="sb-dot" style="background:var(--muted)"></span>Data Model ↗</a>
@@ -173,7 +174,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <div class="stat"><div class="stat-n" style="color:var(--org)">159</div><div class="stat-l">REST endpoints in 20 route files</div></div>
     <div class="stat"><div class="stat-n" style="color:var(--cat)">14</div><div class="stat-l">catalogs under <code>/api/catalogs</code></div></div>
     <div class="stat"><div class="stat-n" style="color:var(--out)">3</div><div class="stat-l">external solver pipelines</div></div>
-    <div class="stat"><div class="stat-n" style="color:var(--dept)">5</div><div class="stat-l">background jobs (1 disabled)</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--dept)">6</div><div class="stat-l">background jobs (1 disabled)</div></div>
     <div class="stat"><div class="stat-n" style="color:var(--access)">4</div><div class="stat-l">roles: SUPERADMIN · ADMIN · USER · view-only</div></div>
   </div>
 </div>
@@ -306,7 +307,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
         <li>SUPERADMIN: all organizations. ADMIN: full write in own org.</li>
         <li>Other users write only with <code>write:&lt;area&gt;</code> / <code>manage:&lt;area&gt;</code>; otherwise view-only.</li>
         <li>Staff requests are open to every user; the controller checks ownership.</li>
-        <li>Numeric ids in the path are checked against the caller's org.</li>
+        <li>Numeric ids in the path are checked against the caller's org; a non-numeric or out-of-range id gets 400 (<code>intIdParam</code>).</li>
       </ul>
       <div class="tags"><span class="tag">authController</span><span class="tag">middlewares/auth.ts</span></div>
     </div>
@@ -326,8 +327,9 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <ul>
         <li>roles (StaffTag), shift, departments, wards, skills, specializations, resource_types, operation_types, phase_resource, surgery_statuses, leave_types, constraint, contract, global_settings.</li>
         <li>Delete returns 409 while the entry is in use — set it INACTIVE instead.</li>
+        <li>Departments and wards get a name-based <code>code</code> on create (<code>INT-MED-0001</code>, <code>CAR-WAR-0001</code>), next free number per prefix; it never changes.</li>
       </ul>
-      <div class="tags"><span class="tag new">wards</span><span class="tag">catalogsController</span></div>
+      <div class="tags"><span class="tag new">department / ward code</span><span class="tag">catalogsController</span><span class="tag">logicalId</span></div>
       <a class="more" href="data-model.html#L3">Catalog details ↗</a>
     </div>
     <div class="fcard" style="--c:var(--con)">
@@ -347,8 +349,10 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
         <li>Optional department and ward (FKs); <code>null</code> clears either.</li>
         <li>Contract change settles balances (pro-rata if held &lt; 364 days).</li>
         <li>Any change marks rostering and planning as needing a re-run.</li>
+        <li><code>staff_id</code> = <code>STAFF-&lt;initials&gt;-####</code>, next free number for those initials (a second Aarav Rao → <code>STAFF-AR-0002</code>).</li>
+        <li>Extra fields from the assigned pools in <code>pool_fields</code> (incl. bed allocation's <code>competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code>): added with the pool default on assignment, removed only when a pool is unassigned and no remaining pool defines the key.</li>
       </ul>
-      <div class="tags"><span class="tag new">ward_id</span><span class="tag">staffController</span></div>
+      <div class="tags"><span class="tag new">pool_fields</span><span class="tag new">logical staff_id</span><span class="tag">staffController</span><span class="tag">staffPoolFieldsSync</span></div>
       <a class="more" href="data-model.html#L6">Staff details ↗</a>
     </div>
     <div class="fcard" style="--c:var(--phys)">
@@ -390,10 +394,12 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <p>Staffing pools (e.g. "Trauma Surgical Team") with a per-shift weekly demand matrix that becomes the solver's <code>shift_requirements</code>.</p>
       <ul>
         <li>Optional department and ward, like staff; <code>null</code> clears the ward.</li>
+        <li><code>pool_id</code> from the name (<code>CAR-WAR-0001</code>), next free number for that prefix.</li>
+        <li><code>staff_fields</code>: extra per-staff fields (<code>{key, label, type: string|float|number, default}</code>). Changing them re-maps every member in one transaction (<code>staff_fields_synced</code>; 409 if a stored value no longer fits).</li>
         <li>Shortage endpoint exists but is a stub (fixed sample data).</li>
         <li>Physical resources inside a pool, with date reservations.</li>
       </ul>
-      <div class="tags"><span class="tag">poolsController</span></div>
+      <div class="tags"><span class="tag new">staff_fields</span><span class="tag">poolsController</span></div>
       <a class="more" href="data-model.html#L7">Pool details ↗</a>
     </div>
     <div class="fcard" style="--c:var(--renew)">
@@ -424,7 +430,9 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <p>Builds next month's staff roster: pools are grouped by department + ward, and groups that share staff are merged and solved together.</p>
       <ul>
         <li>Results merged into one row per org + month (employee / pool / date views).</li>
-        <li>Read with <code>GET /api/rosterings?view=…</code>; progress at <code>/api/process-state</code>.</li>
+        <li><code>POST /api/rostering {"from_today": true}</code> rosters today → end of next month (a fresh database needs it before bed allocation).</li>
+        <li><code>demand</code> is in the solver weights; without it the new solver ignores demand.</li>
+        <li>Read with <code>GET /api/rosterings?view=…</code> (the employee / pool / date views read only that key from the month row); progress at <code>/api/process-state</code>.</li>
         <li>One run at a time for the whole server.</li>
       </ul>
       <div class="tags"><span class="tag">schedulingProcessManager</span><span class="tag">rosteringMerge</span></div>
@@ -435,7 +443,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <p>Decides which on-duty staff member looks after which occupied bed, per time block, with the matching solver.</p>
       <ul>
         <li>One payload per department + ward: staff pools and bed pools that share both.</li>
-        <li>Beds = units with <code>fields.acuity_score</code>; staff = the stored roster of today and tomorrow with their <code>competency_score</code>.</li>
+        <li>Beds = units with <code>fields.acuity_score</code>; staff = the stored roster of today and tomorrow with their <code>pool_fields.competency_score</code> (a field their staff pools define).</li>
         <li>Runs on <code>POST /api/allocation</code> and automatically after bed pool / unit changes, for the changed groups only.</li>
         <li>Results saved per block in <code>patient_allocations</code>.</li>
       </ul>
@@ -533,6 +541,12 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <p>Every recorded resource event (bed pool, unit or reservation created or updated) marks that pool's department + ward group; a pool moved to another ward or department also marks the group it left. Once an org's marks have been quiet for 3 s, it allocates just those groups from now. One run at a time; a failed run puts its marks back. Off without <code>WEBSOCKET_URL_MATCHING</code>.</p>
       <span class="src">services/allocationAutoTrigger.ts</span>
     </div>
+    <div class="job" style="--c:var(--dept)">
+      <div class="when">every 60 s</div>
+      <h4>Bed assignment sync</h4>
+      <p>Writes the saved bed allocation for the block running now onto each bed (<code>assigned_to</code> / <code>assigned_at</code> / <code>estimated_release</code>), only for staff marked PRESENT in attendance; clears beds whose staff isn't. Also runs right after attendance changes and after each allocation run. Its bed updates are recorded as events but don't re-run allocation.</p>
+      <span class="src">services/bedAssignmentSync.ts</span>
+    </div>
     <div class="job off" style="--c:var(--surg)">
       <div class="when">every 5 s <span class="badge-off">DISABLED</span></div>
       <h4>Planning auto-trigger</h4>
@@ -590,6 +604,24 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
 </section>
 
 <!-- ═══ GAPS ═══ -->
+<section class="sec" id="seed">
+  <div class="sec-hd">
+    <div class="sec-badge" style="background:rgba(74,222,128,.12);color:var(--staff)">S</div>
+    <div>
+      <div class="sec-label" style="color:var(--staff)">Reference</div>
+      <div class="sec-title">Seed data</div>
+      <div class="sec-desc">One base seed (<code>src/db/db-starter-seed.ts</code> + <code>seed-data.ts</code>), loaded by Docker on an empty database and by <code>npm run seed</code>; <code>--reset</code> rebuilds only the seed organization.</div>
+    </div>
+  </div>
+  <div class="gaps">
+    <div class="gap"><strong>Riverside Medical Center.</strong> 400 staff in 2 departments (<code>INT-MED-0001</code> Internal Medicine, <code>SUR-0001</code> Surgery) and 5 wards (<code>CAR-WAR-0001</code> Cardiology, <code>RES-WAR-0001</code> Respiratory, <code>GEN-MED-0001</code> General Medicine, <code>ORT-WAR-0001</code> Orthopaedic, <code>POS-REC-0001</code> Post-Op Recovery).</div>
+    <div class="gap"><strong>23 staff pools.</strong> Per ward Registered / Senior / Charge Nurses and Nursing Assistants (<code>CAR-WAR-0001..0004</code> …), two department float pools and a hospital night float. They cover every roster grouping case: ward groups on their own, two wards merged by shared staff, a float pool merged into a ward, a float pool alone, and a pool with neither department nor ward. Demand is hard and sized to the staff.</div>
+    <div class="gap"><strong>Bed allocation ready.</strong> Each ward has a bed pool <code>&lt;WARD&gt;-BEDS</code> (12 beds, 10 occupied with acuity 2-7) in the same department + ward, so allocation finds 5 groups. Every staff pool defines <code>competency_score</code> (by role: Charge 10, Senior 8-9, Registered 7-9, Assistant 4-6) and <code>min_assignment</code> / <code>max_assignment</code> (1 / 4).</div>
+    <div class="gap"><strong>Contracts and logins.</strong> Dynamic full-time and part-time contracts plus a static one with a weekday Day template. Logins (password <code>password123</code>): <code>admin@riverside-demo.test</code> and 4 nurses <code>rmc-0001/0002/0296/0297@riverside-demo.test</code>.</div>
+    <div class="gap"><strong>First run.</strong> On a fresh database run <code>POST /api/rostering {"organization_id": &lt;id&gt;, "from_today": true}</code> and then <code>POST /api/allocation {}</code>. End-to-end captures of both (requests and responses from the solver WebSockets) are in <code>roster-samples/</code>.</div>
+  </div>
+</section>
+
 <section class="sec" id="gaps">
   <div class="sec-hd">
     <div class="sec-badge" style="background:rgba(248,113,113,.12);color:var(--surg)">!</div>
@@ -601,7 +633,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
   </div>
   <div class="gaps">
     <div class="gap"><strong>One run at a time.</strong> A single in-process lock covers rostering for the whole server, another covers bed allocation and another planning. Progress and trigger marks are in memory and lost on restart.</div>
-    <div class="gap"><strong>Bed allocation follows bed changes only.</strong> A new roster or a change to staff <code>competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code> doesn't re-allocate; the next bed change or <code>POST /api/allocation</code> does.</div>
+    <div class="gap"><strong>Bed allocation follows bed changes only.</strong> A new roster or a change to a staff member's <code>pool_fields.competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code> doesn't re-allocate; the next bed change or <code>POST /api/allocation</code> does.</div>
     <div class="gap"><strong>Matching solver workarounds.</strong> The server turns off <code>skill_shortage</code>/<code>skill_surplus</code> when someone on duty is below a bed's acuity, <code>continuity</code> with no block in the 8 h before the start, and moves the start 1 min when a block ends exactly there, because the solver fails otherwise. Each is listed in <code>warnings</code>.</div>
     <div class="gap"><strong>Solver replies are trusted.</strong> The rostering manager now uses <code>JSON.parse</code>, but the surgery-planning manager still parses WebSocket messages with <code>eval()</code>.</div>
     <div class="gap"><strong>Soft references.</strong> <code>Staff.contract_id</code>, <code>pool_assignments</code> and role names aren't foreign keys; stale references are possible.</div>
@@ -610,6 +642,8 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
     <div class="gap"><strong>Attendance isn't reconciled.</strong> It isn't compared with the roster or approved leave.</div>
     <div class="gap"><strong>Decided requests are final.</strong> Approved leave can't be withdrawn, so balances are never refunded.</div>
     <div class="gap"><strong>Pool shortages is a stub.</strong> <code>GET /api/pools/{id}/shortages</code> returns two fixed sample rows, not real shortfalls.</div>
+    <div class="gap"><strong>Static templates aren't enforced.</strong> Static staff's weekly template is sent to the roster solver, but it rosters them off on about a third of their template working days (seen end to end on the seed data).</div>
+    <div class="gap"><strong>Older ids keep their format.</strong> Rows created before name-based ids (e.g. <code>STAFF-0001</code>, <code>TRA-SUR-0001</code>) keep them; contracts, surgeries and bed pools use their own formats.</div>
     <div class="gap"><strong>Two contract APIs.</strong> <code>/api/contracts</code> and <code>/api/catalogs/contract</code> are both live and must be kept in sync.</div>
   </div>
 </section>
@@ -641,7 +675,7 @@ const WF = {
   },
   'wf-roster': {
     steps: [
-      ['Trigger', 'cron · auto-trigger · POST /api/rostering', 'schedule_date reached (all groups), a change to a pool\'s staff/demand/contract (only that pool\'s group), or a manual call (all groups). Approved swaps don\'t re-run: they are applied in the stored roster.', 'var(--dept)'],
+      ['Trigger', 'cron · auto-trigger · POST /api/rostering', 'schedule_date reached (all groups, next month), a change to a pool\'s staff/demand/contract (only that pool\'s group, today → end of next month), or a manual call (all groups; from_today: true = today → end of next month). Approved swaps don\'t re-run: they are applied in the stored roster.', 'var(--dept)'],
       ['Prepare', 'Group pools', 'Pools are grouped by department + ward, then groups that share staff are merged (union-find); staff keep only pools whose role they have (no pool left → left out); groups with fewer than 2 dynamic-contract staff are skipped.', 'var(--hr)'],
       ['Solve', 'WebSocket, one group at a time', 'Raw payload: employee profiles, contracts, shift requirements, pool-role map, pool_demand_hard, preferred / assigned schedules, attendance history (previous_schedules), weights.', 'var(--out)'],
       ['Store', 'Rostering rows', 'Split by month, one row per org + month (employee / pool / date views). A full run replaces those rows; a dirty run merges only its pools. Read via GET /api/rosterings.', 'var(--org)'],
@@ -655,6 +689,7 @@ const WF = {
       ['Check', 'Refuse what the solver can\'t do', 'A block with nobody on duty, or a bed nobody on duty is qualified for, skips the group with its problems. Solver workarounds are applied and listed in warnings.', 'var(--access)'],
       ['Solve', 'WS /matching/, one group at a time', 'Each bed gets exactly one qualified on-duty staff member per block; loads are balanced and beds kept with the same nurse where possible.', 'var(--out)'],
       ['Store', 'patient_allocations', 'One row per staff member and block with their beds; replaces that group\'s saved rows for the run\'s window. Read via GET /api/allocation.', 'var(--org)'],
+      ['Assign beds', 'Attendance PRESENT → bed', 'For the block running now, each bed gets assigned_to = its staff member once they are marked PRESENT; ABSENT or no attendance clears it. Re-checked every 60 s so beds move at block starts.', 'var(--hr)'],
     ],
     note: '<strong>Preview:</strong> <code>POST /api/allocation/payload</code> builds every group\'s request without sending it; <code>GET /api/allocation/groups</code> shows the grouping. Payload fields: <a href="payload-reference.html#alloc-payload">Payload Reference</a>.'
   },
@@ -669,7 +704,8 @@ const WF = {
   },
   'wf-onboard': {
     steps: [
-      ['Admin', 'POST /api/staff', 'Roles, contract, optional department and ward, pools, weekly template.', 'var(--staff)'],
+      ['Admin', 'POST /api/staff', 'Roles, contract, optional department and ward, pools, weekly template, optional pool_fields values.', 'var(--staff)'],
+      ['Server', 'Staff id + pool fields', 'staff_id = STAFF-<initials>-<next free number>. Every staff_fields key of the assigned pools is added with its default (a key two pools share is added once); values sent in pool_fields are type-checked.', 'var(--hr)'],
       ['Server', 'Grant entitlements', 'Contract\'s annualEntitlements copied in; yearly keys pro-rated by months left. Recorded as a GRANT.', 'var(--phys)'],
       ['Server', 'Provision login', 'If the staff member has an email and no account yet, a USER login is created (password = staff id, lower-case).', 'var(--access)'],
       ['Server', 'Mark dirty', 'The new staff member\'s pools are marked; the next rostering tick re-rosters their groups.', 'var(--out)'],

@@ -34,12 +34,60 @@ npx prisma migrate dev --name init
 
 Use this to get auth token 
 ```auth/login``` api
+
+Logins in the current data (seed organization "Riverside Medical Center"). Send one of these bodies to `POST /auth/login`; use the `accessToken` from the response as `Authorization: Bearer <token>` (Swagger: **Authorize**).
+
+**Super Admin** (every organization; password from `SUPER_ADMIN_PASSWORD`, default below)
 ```json
 {
-  "email": "admin@centralhospital.com",
+  "email": "superadmin@karmarker.com",
+  "password": "Karmarker@2026"
+}
+```
+
+**Organization admin** (full access to Riverside Medical Center)
+```json
+{
+  "email": "admin@riverside-demo.test",
   "password": "password123"
 }
 ```
+
+**Staff (USER) logins**: their own profile, requests and swaps. Staff id and first pool in brackets.
+
+Aarav Rao (STAFF-AR-0001, Cardiology Ward Registered Nurses CAR-WAR-0001)
+```json
+{
+  "email": "rmc-0001@riverside-demo.test",
+  "password": "password123"
+}
+```
+
+Maya Rao (STAFF-MR-0001, Cardiology Ward Registered Nurses CAR-WAR-0001)
+```json
+{
+  "email": "rmc-0002@riverside-demo.test",
+  "password": "password123"
+}
+```
+
+Isla Sethi (STAFF-IS-0002, Post-Op Recovery Ward Registered Nurses POS-REC-0001)
+```json
+{
+  "email": "rmc-0296@riverside-demo.test",
+  "password": "password123"
+}
+```
+
+Dev Sethi (STAFF-DS-0002, Post-Op Recovery Ward Registered Nurses POS-REC-0001)
+```json
+{
+  "email": "rmc-0297@riverside-demo.test",
+  "password": "password123"
+}
+```
+
+Aarav and Maya share a pool, and so do Isla and Dev, so each pair can be used to test a shift swap between colleagues. The login number (`rmc-0296`) is the staff member's position in the seed, not their staff id. Re-seeding with `--reset` creates the same logins and ids, but a new organization id.
 
 ## **Phase 1: Foundation (Catalog & Configuration)**
 
@@ -270,3 +318,38 @@ Contracts define the rules and entitlements for staff. They depend on `Staff Tag
     }
 }
 ```
+______________________________________________________________________________________________________________
+A stored roster. I deleted the test roster after checking, so build it again first. In Swagger, run POST /api/rostering with:
+
+
+{ "organization_id": 1 }
+It takes a few seconds. GET /api/process-state shows "running": false when it's done. This rosters February 2027.
+
+Here are requests for just POST /api/staff-requests/swap-feasibility. Use Swagger on port 3000 (http://localhost:3000/api-docs), logged in as admin@centralhospital.com / password123. They use the February 2027 roster in the Docker database.
+
+Successful checks (200):
+
+What it shows	Body	Expected
+A colleague would break a rule	{ "staff_id": "STAFF-0301", "date": "2027-02-18", "shift": "L" }	STAFF-0311, STAFF-0312: feasible, penalty 28 (late_followed_early for the colleague)
+The requester would break a rule	{ "staff_id": "STAFF-0100", "date": "2027-02-16", "shift": "L" }	STAFF-0105: feasible, penalty 14 (late_followed_day for the requester)
+Another pool	{ "staff_id": "STAFF-NA-0001", "date": "2027-02-18", "shift": "L" }	STAFF-NB-0002: feasible, penalty 35
+Nobody can swap	{ "staff_id": "STAFF-0301", "date": "2027-02-16", "shift": "N" }	candidates: []
+Errors:
+
+Case	Body	Expected
+Past date	{ "staff_id": "STAFF-0301", "date": "2026-12-20", "shift": "L" }	400
+Shift not in catalog	{ "staff_id": "STAFF-0301", "date": "2027-02-18", "shift": "X" }	400
+Extra field	{ "staff_id": "STAFF-0301", "date": "2027-02-18", "shift": "L", "pool": "SCRUB-NUR-0001" }	400
+Missing fields	{ "staff_id": "STAFF-0301" }	400
+Unknown staff	{ "staff_id": "STAFF-9999", "date": "2027-02-18", "shift": "L" }	404
+No roster that day	{ "staff_id": "STAFF-0301", "date": "2027-01-20", "shift": "L" }	409
+Day off	{ "staff_id": "STAFF-0301", "date": "2027-02-15", "shift": "L" }	409 (shift O)
+Already on that shift	{ "staff_id": "STAFF-0301", "date": "2027-02-16", "shift": "E" }	409
+Access checks:
+
+Without Authorize: 401.
+As megan.roberts@hospital.ca / password123, checking her own swap { "staff_id": "STAFF-0310", "date": "2027-02-16", "shift": "L" }: 200.
+As Megan, checking someone else (STAFF-0301): 403.
+
+______________________________________________________________________________________________________________
+

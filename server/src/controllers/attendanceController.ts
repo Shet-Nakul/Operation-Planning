@@ -4,6 +4,7 @@ import { z } from 'zod';
 import prisma from '../models/prisma';
 import logger from '../config/logger';
 import { getOrgFilter, getResolvedOrgId } from '../utils/getOrgFilter';
+import { queueBedAssignmentSync } from '../services/bedAssignmentSync';
 
 /**
  * Attendance: one entry per staff member, date and shift, marked PRESENT or ABSENT.
@@ -126,6 +127,7 @@ export async function createAttendance(req: Request, res: Response) {
       },
       include,
     });
+    queueBedAssignmentSync(organizationId); // PRESENT staff get their allocated beds written onto the beds
     res.status(201).json({ success: true, data: format(row), message: 'Attendance recorded successfully' });
   } catch (err: any) {
     return handleError(err, res, 'create');
@@ -178,6 +180,7 @@ export async function updateAttendance(req: Request, res: Response) {
       data: { ...data, updated_by: (req as any).user.id },
       include,
     });
+    queueBedAssignmentSync(existing.organization_id);
     res.json({ success: true, data: format(row), message: 'Attendance updated successfully' });
   } catch (err: any) {
     return handleError(err, res, 'update');
@@ -189,6 +192,7 @@ export async function deleteAttendance(req: Request, res: Response) {
     const existing = await findOwnEntry(req, res);
     if (!existing) return;
     await prisma.attendance.delete({ where: { id: existing.id } });
+    queueBedAssignmentSync(existing.organization_id);
     res.json({ success: true, message: 'Attendance deleted successfully' });
   } catch (err: any) {
     return handleError(err, res, 'delete');

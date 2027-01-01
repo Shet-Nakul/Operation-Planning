@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
 import logger from '../config/logger';
-import { generateStaffId } from '../utils/generateStaffId';
+import { createWithLogicalId, staffIdPrefix } from '../utils/logicalId';
 import { resolveDepartmentName } from '../utils/resolveDepartmentName';
 import { resolveWardName, checkWardInOrganization } from '../utils/resolveWardName';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
@@ -13,6 +13,8 @@ import { ContractSwitchPlan, leaveTypesByKey, planContractSwitch, prorateFirstGr
 import { getOrgFilter } from '../utils/getOrgFilter';
 import { SUPER_ADMIN_ROLE } from '../middlewares/auth';
 import { appToday } from '../config/appTime';
+import { buildStaffPoolFields, StaffPoolFieldsError } from '../services/staffPoolFieldsSync';
+import { ALLOCATION_STAFF_FIELDS } from '../utils/staffPoolFields';
 
 /** null if the ward is fine (or none was given); otherwise the 400 error message. */
 function canAccessOrganization(req: Request, organizationId: number): boolean {
@@ -73,12 +75,15 @@ const staffSchema = z.object({
     role_distribution: z.record(z.number()).optional(),
     weekly_template: weeklyTemplateSchema.optional(),
     pool_assignments: z.array(z.any()).optional(),
-    // Patient allocation: competency_score 0-10 (a patient needs competency >= acuity) and patients per block.
-    competency_score: z.number().int().min(0).max(10).nullable().optional(),
-    min_assignment: z.number().int().min(0).nullable().optional(),
-    max_assignment: z.number().int().min(0).nullable().optional(),
-  }).refine(d => d.min_assignment == null || d.max_assignment == null || d.min_assignment <= d.max_assignment, {
-    message: 'min_assignment cannot exceed max_assignment', path: ['min_assignment'],
+    // Values of the staff_fields of this staff member's pools (partial; null clears). Keys come from the pools.
+    pool_fields: z.record(z.union([z.string(), z.number(), z.null()])).optional(),
+  }).passthrough().superRefine((d: Record<string, unknown>, ctx) => {
+    // Moved to pool fields: the staff member's pools define them (staff_fields), values live in pool_fields.
+    for (const key of Object.keys(ALLOCATION_STAFF_FIELDS)) {
+      if (d[key] !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: `${key} is now a pool field: send it as pool_fields.${key} (the staff member's pool defines it in staff_fields)` });
+      }
+    }
   }),
 });
 
@@ -119,29 +124,22 @@ export async function createStaff(req: Request, res: Response) {
       validatedData.professional_secondary_details.weekly_template
     );
 
-    // Get all existing staff for this organization
-    const existingStaff = await prisma.staff.findMany({
-      where: { organization_id: validatedData.organization_id }
-    });
-
-    // Find the maximum number from existing staff_ids
-    let maxNumber = 0;
-    existingStaff.forEach(s => {
-      const match = s.staff_id.match(/-(\d{4})$/);
-      if (match && parseInt(match[1]) > maxNumber) {
-        maxNumber = parseInt(match[1]);
-      }
-    });
-    const nextNumber = maxNumber + 1;
-    const staff_id = generateStaffId(validatedData.personal_details.name, nextNumber);
+    // staff_id = STAFF-<initials>-<next free number for those initials> (staff_id is unique across organizations).
+    const staffPrefix = staffIdPrefix(validatedData.personal_details.name);
 
     const wardError = await checkWardInOrganization(validatedData.professional_primary_details.ward_id, validatedData.organization_id);
     if (wardError) return res.status(400).json({ error: wardError });
 
-    const staff = await prisma.staff.create({
-      data: {
+    const poolFields = await buildStaffPoolFields(
+      prisma,
+      validatedData.organization_id,
+      validatedData.professional_secondary_details.pool_assignments || [],
+      {},
+      validatedData.professional_secondary_details.pool_fields,
+    );
+
+    const staffData = {
         organization_id: validatedData.organization_id,
-        staff_id: staff_id,
         name: validatedData.personal_details.name,
         address: validatedData.personal_details.address,
         phone: validatedData.personal_details.phone,
@@ -169,11 +167,14 @@ export async function createStaff(req: Request, res: Response) {
         role_distribution: validatedData.professional_secondary_details.role_distribution || {},
         weekly_template: normalizedWeeklyTemplate || {},
         pool_assignments: validatedData.professional_secondary_details.pool_assignments || [],
-        competency_score: validatedData.professional_secondary_details.competency_score ?? null,
-        min_assignment: validatedData.professional_secondary_details.min_assignment ?? null,
-        max_assignment: validatedData.professional_secondary_details.max_assignment ?? null,
-      },
-    });
+        pool_fields: poolFields,
+    };
+    const staff = await createWithLogicalId(
+      staffPrefix,
+      'staff_id',
+      async () => (await prisma.staff.findMany({ where: { staff_id: { startsWith: `${staffPrefix}-` } }, select: { staff_id: true } })).map(s => s.staff_id),
+      staff_id => prisma.staff.create({ data: { ...staffData, staff_id } }),
+    );
     
     // The copied values are this period's entitlement; the first top-up is the next period.
     await recordEntitlementGrant(prisma, staff, staff.availableEntitlements as Record<string, number>);
@@ -183,6 +184,7 @@ export async function createStaff(req: Request, res: Response) {
     res.status(201).json({ success: true, data: staff, message: 'Staff member created successfully' });
   } catch (err: any) {
     logger.error('Error in createStaff', err);
+    if (err instanceof StaffPoolFieldsError) return res.status(err.status).json({ error: err.message });
     if (err.name === 'ZodError') {
       return res.status(400).json({ error: err.issues.map((issue: any) => issue.message).join(', ') });
     }
@@ -274,8 +276,16 @@ export async function updateStaff(req: Request, res: Response) {
       if (validatedData.professional_secondary_details.role_distribution) updateData.role_distribution = validatedData.professional_secondary_details.role_distribution;
       if (validatedData.professional_secondary_details.weekly_template) updateData.weekly_template = normalizedWeeklyTemplate;
       if (validatedData.professional_secondary_details.pool_assignments) updateData.pool_assignments = validatedData.professional_secondary_details.pool_assignments;
-      for (const key of ['competency_score', 'min_assignment', 'max_assignment'] as const) {
-        if (validatedData.professional_secondary_details[key] !== undefined) updateData[key] = validatedData.professional_secondary_details[key];
+      // New pools add their staff_fields (keys already held keep their value); removed pools' keys go.
+      if (validatedData.professional_secondary_details.pool_assignments || validatedData.professional_secondary_details.pool_fields) {
+        updateData.pool_fields = await buildStaffPoolFields(
+          prisma,
+          existingStaff.organization_id,
+          validatedData.professional_secondary_details.pool_assignments ?? existingStaff.pool_assignments,
+          existingStaff.pool_fields,
+          validatedData.professional_secondary_details.pool_fields,
+          existingStaff.pool_assignments,
+        );
       }
     }
 
@@ -331,6 +341,7 @@ export async function updateStaff(req: Request, res: Response) {
     res.json({ success: true, data: staff, message: 'Staff member updated successfully' });
   } catch (err: any) {
     logger.error('Error in updateStaff', err);
+    if (err instanceof StaffPoolFieldsError) return res.status(err.status).json({ error: err.message });
     if (err.name === 'ZodError') {
       return res.status(400).json({ error: err.issues.map((issue: any) => issue.message).join(', ') });
     }

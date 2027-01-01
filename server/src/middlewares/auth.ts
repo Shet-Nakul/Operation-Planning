@@ -55,6 +55,11 @@ export function authorizeRoles(...roles: string[]) {
   };
 }
 
+/** A value that fits an Int primary key; anything else is left for the route to reject (400). */
+function isDbIntId(value: string): boolean {
+  return /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647;
+}
+
 export function authorizeApiRequest(req: AuthRequest, res: Response, next: NextFunction) {
   if (!req.user) return res.status(401).json({ error: 'Authentication is required' });
   if (req.user.role === SUPER_ADMIN_ROLE) return next();
@@ -94,7 +99,7 @@ async function resolvePathOrganization(originalUrl: string): Promise<number | nu
     'activity-logs': 'userActivityLog',
   };
   const directModel = directModels[area];
-  if (directModel && action && /^\d+$/.test(action)) {
+  if (directModel && action && isDbIntId(action)) {
     const select = area === 'organizations' ? { id: true } : { organization_id: true };
     const row = await (prisma as any)[directModel].findUnique({
       where: { id: Number(action) },
@@ -115,7 +120,7 @@ async function resolvePathOrganization(originalUrl: string): Promise<number | nu
     return Number(identifier);
   }
 
-  if (area === 'catalogs' && identifier && /^\d+$/.test(identifier)) {
+  if (area === 'catalogs' && identifier && isDbIntId(identifier)) {
     const catalogModels: Record<string, string> = {
       roles: 'staffTag', resource_types: 'resourceType', specializations: 'specialization',
       skills: 'skill', departments: 'department', shift: 'shift', operation_types: 'operationType',

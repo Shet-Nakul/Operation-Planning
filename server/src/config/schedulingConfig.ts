@@ -28,6 +28,9 @@ export const configurations = {
 } as const;
 
 export const weightedConstraints = {
+    // The solver only builds a rule whose name is listed here. Without `demand` it ignores
+    // shift_requirements entirely (hard or soft), so pools end up short or empty.
+    demand: 100,
     complete_weekends: 15,
     no_free_day_before_working_weekend: 14,
     no_night_shift_before_free_weekend: 14,

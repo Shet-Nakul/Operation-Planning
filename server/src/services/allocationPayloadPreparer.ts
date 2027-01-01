@@ -11,8 +11,8 @@
  *                          rounded and clamped to 0-10. A bed without an acuity is empty and left out.
  *   - staff_availability = the stored roster (Rostering.pool_centric) of the scope's staff pools for the
  *                          start day and the next day, keyed DD-MM-YYYY.
- *   - staff              = everyone on that roster: Staff.competency_score / min_assignment / max_assignment
- *                          (request `defaults` when a value isn't set).
+ *   - staff              = everyone on that roster: pool_fields.competency_score / min_assignment /
+ *                          max_assignment (fields their pools define; request `defaults` when not set).
  *   - shift_timing       = every ACTIVE Shift catalog entry: alias -> [[start, end]] as "HH:MM".
  *   - previous           = saved results (PatientAllocation) of this scope from the previous 2 days (00:00
  *                          two days before the start day) up to the start, per staff member: the beds each had in each block
@@ -314,17 +314,18 @@ export async function prepareGroupPayload(organizationId: number, group: Allocat
   // --- Staff profiles -------------------------------------------------------------------------------
   const staffRows = await prisma.staff.findMany({
     where: { organization_id: organizationId, staff_id: { in: [...rosteredStaff] } },
-    select: { staff_id: true, competency_score: true, min_assignment: true, max_assignment: true },
+    select: { staff_id: true, pool_fields: true },
   });
   const staff: Record<string, { competency: number; 'min assignment': number; 'max assignment': number }> = {};
   const defaulted: string[] = [];
   for (const row of staffRows) {
-    if (row.competency_score == null) defaulted.push(row.staff_id);
-    const min = row.min_assignment ?? input.defaults?.min_assignment ?? 0;
-    const max = Math.max(min, row.max_assignment ?? input.defaults?.max_assignment ?? Object.keys(patient).length);
-    staff[row.staff_id] = { competency: row.competency_score ?? input.defaults?.competency_score ?? 5, 'min assignment': min, 'max assignment': max };
+    const { competency_score, min_assignment, max_assignment } = allocationValues(row.pool_fields);
+    if (competency_score == null) defaulted.push(row.staff_id);
+    const min = min_assignment ?? input.defaults?.min_assignment ?? 0;
+    const max = Math.max(min, max_assignment ?? input.defaults?.max_assignment ?? Object.keys(patient).length);
+    staff[row.staff_id] = { competency: competency_score ?? input.defaults?.competency_score ?? 5, 'min assignment': min, 'max assignment': max };
   }
-  if (defaulted.length) warnings.push(`No competency_score set for ${defaulted.join(', ')}; used ${input.defaults?.competency_score ?? 5}`);
+  if (defaulted.length) warnings.push(`No pool_fields.competency_score set for ${defaulted.join(', ')}; used ${input.defaults?.competency_score ?? 5}`);
   const missing = [...rosteredStaff].filter(id => !staff[id]);
   if (missing.length) {
     warnings.push(`Rostered but not in this organization's staff (left out): ${missing.join(', ')}`);
@@ -442,6 +443,20 @@ export async function prepareGroupPayload(organizationId: number, group: Allocat
  * Payloads for every group (or only those matching department_id / ward_id). A group that can't be
  * built (no occupied beds, nobody rostered) is listed in `skipped` instead of failing the others.
  */
+/**
+ * competency_score / min_assignment / max_assignment from a staff member's pool_fields. A value that isn't a
+ * whole number in range (competency 0-10, assignments >= 0) counts as not set.
+ */
+export function allocationValues(poolFields: unknown): { competency_score: number | null; min_assignment: number | null; max_assignment: number | null } {
+  const f = poolFields && typeof poolFields === 'object' && !Array.isArray(poolFields) ? (poolFields as Record<string, unknown>) : {};
+  const int = (v: unknown, lo: number, hi = Infinity) => (typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+  return {
+    competency_score: int(f.competency_score, 0, 10),
+    min_assignment: int(f.min_assignment, 0),
+    max_assignment: int(f.max_assignment, 0),
+  };
+}
+
 export async function prepareAllocationPayloads(organizationId: number, input: AllocationInput) {
   const { groups, unmatched } = await buildAllocationGroups(organizationId);
   const chosen = groups.filter(g =>

@@ -65,7 +65,7 @@ export function actorId(req: Request): number | null {
 }
 
 /** Writes the events (no-op for an empty list). Call inside the transaction that makes the change. */
-export async function recordResourceEvents(db: Db, req: Request, events: ResourceEventInput[]): Promise<void> {
+export async function recordResourceEvents(db: Db, req: Request, events: ResourceEventInput[], options: { markAllocation?: boolean } = {}): Promise<void> {
   const rows = events
     .filter(event => event.event_type !== 'UNIT_UPDATED' && event.event_type !== 'POOL_UPDATED' && event.event_type !== 'UNIT_FIELDS_REMAPPED'
       || Object.keys(event.changes ?? {}).length > 0)
@@ -81,6 +81,7 @@ export async function recordResourceEvents(db: Db, req: Request, events: Resourc
     }));
   if (rows.length) {
     await db.resourceEvent.createMany({ data: rows });
+    if (options.markAllocation === false) return; // e.g. bed assignments written by the allocation itself
     // Re-run bed allocation for the department + ward of every changed pool (allocationAutoTrigger).
     const byOrg = new Map<number, typeof events>();
     for (const event of events.filter(e => rows.some(r => r.pool_id === e.pool_id && r.event_type === e.event_type))) {

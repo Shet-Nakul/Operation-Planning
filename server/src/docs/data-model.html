@@ -429,6 +429,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--dept)"></span>Department</div><span class="card-tbl">departments</span></div>
       <div class="card-body">
         <div class="fl">
+          <div class="fr"><span class="fn">code</span><span class="fv">Server-generated, name-based: <code>INT-MED-0001</code> (first 3 letters of the first two words + next free number in the org). Unique per org; never changes.</span></div>
           <div class="fr"><span class="fn">name</span><span class="fv">e.g. "Cardiothoracic Surgery", "Trauma ICU".</span></div>
           <div class="fr"><span class="fn">status</span><span class="fv">ACTIVE / INACTIVE.</span></div>
         </div>
@@ -462,15 +463,14 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <div class="card-hd"><div class="card-name"><span class="card-dot" style="background:var(--staff)"></span>Staff</div><span class="card-tbl">staff</span></div>
       <div class="card-body">
         <div class="fl">
-          <div class="fr"><span class="fn">staff_id</span><span class="fv">Server-generated: <code>STAFF-&lt;INITIALS&gt;-####</code>.</span></div>
+          <div class="fr"><span class="fn">staff_id</span><span class="fv">Server-generated: <code>STAFF-&lt;INITIALS&gt;-####</code>, #### = next free number for those initials (e.g. a second Aarav Rao → <code>STAFF-AR-0002</code>).</span></div>
           <div class="fr"><span class="fn">department_id</span><span class="fv">FK → Department. String <code>department</code> auto-derived.</span></div>
           <div class="fr"><span class="fn">contract_id</span><span class="fv">Soft string reference to <code>Contract.contract_id</code> — no DB FK.</span></div>
           <div class="fr"><span class="fn">roles</span><span class="fv">JSON array of StaffTag names — no FK.</span></div>
           <div class="fr"><span class="fn">role_distribution</span><span class="fv">JSON: <code>{"Senior Surgeon": 0.7, "Surgeon": 0.3}</code>. Missing roles use <code>1/numRoles</code>.</span></div>
           <div class="fr"><span class="fn">pool_assignments</span><span class="fv">JSON: <code>[{pool_id, pool_name}]</code>. The link to HR pools — soft, no FK.</span></div>
           <div class="fr"><span class="fn">weekly_template</span><span class="fv">Two shapes: pool-based <code>{day:{pool,shift}}</code> or role-based <code>{day:[{start,end,role}]}</code>.</span></div>
-          <div class="fr"><span class="fn">competency_score</span><span class="fv">Optional whole number 0-10 (API: <code>professional_secondary_details</code>). The highest bed acuity this person may look after in bed allocation; sent as <code>competency</code>. Not set → the allocation default (5).</span></div>
-          <div class="fr"><span class="fn">min_assignment / max_assignment</span><span class="fv">Optional whole numbers ≥ 0 (min ≤ max): fewest / most beds per block in bed allocation, sent as <code>"min assignment"</code> / <code>"max assignment"</code>. Not set → 0 / number of beds.</span></div>
+          <div class="fr"><span class="fn">pool_fields</span><span class="fv">JSON <code>{key: value}</code>, default <code>{}</code>. Values of the <code>staff_fields</code> of the staff member's pools. Bed allocation reads <code>competency_score</code> (0-10; a bed needs competency ≥ its acuity), <code>min_assignment</code> and <code>max_assignment</code> (beds per block, min ≤ max) from here; every staff pool defines them (they used to be fixed staff columns). Each key of an assigned pool is added once with its default; a key already held from another pool keeps its value. Keys are removed only when a pool is unassigned (those no remaining pool defines). Edited through <code>professional_secondary_details.pool_fields</code>, type-checked.</span></div>
         </div>
         <div class="fb use"><strong>Scheduling:</strong> DYNAMIC staff → <code>employee_profiles</code> with <code>roles_distribution</code> + <code>pools</code>. STATIC staff → additionally carry <code>weekly_template</code>. Pools are grouped by department + ward, then merged where <code>pool_assignments</code> overlap. A staff member keeps only the pools whose <code>primary_role</code> is in their <code>roles</code>; anyone left with no pool is left out of the payload (logged).</div>
         <div class="fb use"><strong>Planning:</strong> Pool-assigned staff contribute availability via Rostering output. No-pool STATIC staff whose primary role matches a surgery stage <code>assigned</code> token appear as individual resources with their <code>weekly_template</code>.</div>
@@ -503,10 +503,11 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <div class="card-body">
         <div class="fl">
           <div class="fr"><span class="fn">pool_type</span><span class="fv"><code>"human_resource_pool"</code> — always present in every API response. Use this to distinguish from <code>renewable_resource_pool</code> returned by <code>/api/resources/pools</code>.</span></div>
-          <div class="fr"><span class="fn">pool_id</span><span class="fv">Human-readable unique ID, e.g. <code>TRA-SUR-0001</code>. Referenced in Staff.pool_assignments.</span></div>
+          <div class="fr"><span class="fn">pool_id</span><span class="fv">Server-generated from the name, e.g. <code>TRA-SUR-0001</code> (first 3 letters of the first two words + next free number for that prefix). Referenced in Staff.pool_assignments.</span></div>
           <div class="fr"><span class="fn">department_id</span><span class="fv">FK → Department.</span></div>
           <div class="fr"><span class="fn">primary_role</span><span class="fv">The clinical role this pool primarily covers. Used as the pool's role label in planning payload.</span></div>
           <div class="fr"><span class="fn">demand_hard</span><span class="fv">Boolean, default <code>true</code>. Whether the roster solver must meet this pool's demand exactly; sent as <code>pool_demand_hard[pool_id]</code>.</span></div>
+          <div class="fr"><span class="fn">staff_fields</span><span class="fv">JSON list of <code>{key, label?, type: string|float|number, default?}</code>, default <code>[]</code>. Extra fields every assigned staff member gets in <code>Staff.pool_fields</code>. Every pool has <code>competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code> (type number, range-checked) for bed allocation. Changing it updates every member in one transaction (new keys at their default, 409 if a stored value no longer fits a changed type).</span></div>
           <div class="fr"><span class="fn">static_pct / dynamic_pct</span><span class="fv">Target staff ratio — metadata only, not enforced.</span></div>
         </div>
         <div class="fb use"><strong>Scheduling:</strong> Pools are grouped by <code>department_id</code> + <code>ward_id</code>, then merged where they share staff (via <code>pool_assignments</code>, union-find). Demand matrix → <code>shift_requirements[pool_id][alias]</code>. Result stored as <code>pool_centric</code> in Rostering output keyed by pool_id.</div>
@@ -601,7 +602,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
             <div class="fr"><span class="fn">block_bookings</span><span class="fv">JSON array. Two shapes: <code>{type:"date_range", from, to}</code> or <code>{type:"weekly", day, start, end}</code>.</span></div>
             <div class="fr"><span class="fn">current_status</span><span class="fv">Computed at read time: ACTIVE reservation → RESERVED; block_booking match → BLOCKED; status_till expired → AVAILABLE; else stored status.</span></div>
             <div class="fr"><span class="fn">fields</span><span class="fv">JSON values of the pool's <code>unit_fields</code>, e.g. <code>{"bed_id":"B-12","acuity_score":3.5,"patient_id":null}</code>. New units get the defaults; <code>PATCH</code> updates only the keys sent (type-checked, unknown keys refused, <code>null</code> clears).</span></div>
-            <div class="fr"><span class="fn">assigned_to / assigned_at</span><span class="fv">Current assignment reference and timestamp.</span></div>
+            <div class="fr"><span class="fn">assigned_to / assigned_at</span><span class="fv">Who has the unit now and since when. For beds, set by the bed assignment sync from the saved allocation of the block running now, only while that staff member is PRESENT in attendance; cleared otherwise (last_released_at).</span></div>
             <div class="fr"><span class="fn">estimated_release</span><span class="fv">When unit expected to become available again.</span></div>
           </div>
           <div class="fb use">Managed via <code>PATCH /api/resources/units/:unit_id</code>. Accepts <code>status_till</code>, <code>block_bookings</code> and custom <code>fields</code> updates.</div>
@@ -747,7 +748,7 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
           <div class="fr"><span class="fn">start_at / end_at</span><span class="fv">The block (instants). Blocks are cut wherever someone comes on or goes off duty.</span></div>
           <div class="fr"><span class="fn">bed_ids</span><span class="fv">JSON array of the beds this person has in the block: <code>ResourceUnit.unit_id</code> (or the custom <code>bed_field</code> value).</span></div>
         </div>
-        <div class="fb use"><strong>Input:</strong> beds = units of the group's bed pools with <code>fields.acuity_score</code> set (rounded to 0-10); staff on duty = <code>Rostering.pool_centric</code> of the group's staff pools for the start day and the next day; skills from <code>Staff.competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code>; times from the ACTIVE Shift catalog.</div>
+        <div class="fb use"><strong>Input:</strong> beds = units of the group's bed pools with <code>fields.acuity_score</code> set (rounded to 0-10); staff on duty = <code>Rostering.pool_centric</code> of the group's staff pools for the start day and the next day; skills from <code>Staff.pool_fields.competency_score</code> / <code>min_assignment</code> / <code>max_assignment</code>; times from the ACTIVE Shift catalog.</div>
         <div class="fb use"><strong>Read back:</strong> the next run sends this group's rows of the previous 2 days as <code>previous</code> (load balance, continuity) and its unfinished rows of the start day and next day as <code>allocated</code> (kept as they are). Rows that no longer fit (bed empty, staff off duty, acuity above competency) are left out with a warning.</div>
         <div class="fb feat"><strong>Written by:</strong> <code>POST /api/allocation</code> and the auto-trigger after a bed pool / unit / reservation change (only the changed groups). A run replaces its group's rows that overlap the run's window, in one transaction. Read with <code>GET /api/allocation?group=&amp;from=&amp;to=</code>.</div>
         <div class="fb lim"><strong>Limitations:</strong> no FK to Staff or ResourceUnit, so a removed bed or staff member leaves its rows. Not re-run when the roster or a staff member's competency changes; only bed changes and manual calls start a run.</div>

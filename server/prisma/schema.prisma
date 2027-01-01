@@ -154,6 +154,8 @@ model Department {
   id              Int            @id @default(autoincrement())
   organization_id Int
   organization    Organization   @relation(fields: [organization_id], references: [id])
+  /// Name-based code, e.g. INT-MED-0001 (first 3 letters of the first two words + next free number). Set on create, never changed.
+  code            String
   name            String
   description     String?
   status          String         @default("ACTIVE")
@@ -164,6 +166,7 @@ model Department {
   surgeries       Surgery[]      @relation("SurgeryDepartment")
 
   @@unique([organization_id, name])
+  @@unique([organization_id, code])
   @@map("departments")
 }
 
@@ -172,6 +175,8 @@ model Ward {
   id              Int                     @id @default(autoincrement())
   organization_id Int
   organization    Organization            @relation(fields: [organization_id], references: [id])
+  /// Name-based code, e.g. CAR-WAR-0001 (first 3 letters of the first two words + next free number). Set on create, never changed.
+  code            String
   name            String
   description     String?
   status          String                  @default("ACTIVE")
@@ -182,6 +187,7 @@ model Ward {
   resourcePools   RenewableResourcePool[] @relation("RenewablePoolWard")
 
   @@unique([organization_id, name])
+  @@unique([organization_id, code])
   @@map("wards")
 }
 
@@ -372,11 +378,9 @@ model Staff {
   role_distribution     Json?                @default("{}")
   weekly_template       Json?                @default("{}")
   pool_assignments      Json?                @default("[]")
-  /// Patient allocation (solver /matching/): skill level 0-10; a patient needs competency >= its acuity.
-  competency_score      Int?
-  /// Patient allocation: patients this staff member should get per time block (min/max).
-  min_assignment          Int?
-  max_assignment          Int?
+  /// Values of the staff_fields of this staff member's pools, e.g. {"badge_no": "B-12", "overtime_rate": 1.5}.
+  /// Bed allocation reads competency_score (0-10) / min_assignment / max_assignment from here.
+  pool_fields           Json                 @default("{}")
   /// Copy of the contract's configuration.annualEntitlements (e.g. {"yearlyEntitledCasualLeaves": 12}),
   /// set on create and whenever contract_id changes. Server-managed.
   availableEntitlements Json                 @default("{}") @map("available_entitlements")
@@ -450,6 +454,9 @@ model ResourcePool {
   static_pct      Int          @default(50)
   dynamic_pct     Int          @default(50)
   metadata        Json?        @default("{}")
+  /// Extra per-staff fields: [{key, label?, type: string|float|number, default?}]. Every staff member
+  /// assigned to the pool gets each key (once) in Staff.pool_fields, with the default.
+  staff_fields    Json         @default("[]")
 
   demand_configs PoolDemandConfig[]
   resources      PoolResource[]

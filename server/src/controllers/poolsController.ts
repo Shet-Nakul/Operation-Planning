@@ -2,13 +2,15 @@ import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
 import logger from '../config/logger';
-import { generatePoolId } from '../utils/generatePoolId';
+import { createWithLogicalId, nameCodePrefix } from '../utils/logicalId';
 import { resolveDepartmentName } from '../utils/resolveDepartmentName';
 import { resolveWardName, checkWardInOrganization } from '../utils/resolveWardName';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
 import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
 import { getOrgFilter } from '../utils/getOrgFilter';
 import { appDateString, appClockParts, appTimeString } from '../config/appTime';
+import { staffFieldsSchema } from '../utils/staffPoolFields';
+import { StaffPoolFieldsError, syncPoolMembersStaffFields } from '../services/staffPoolFieldsSync';
 
 const demandMatrixItemSchema = z.object({
   shift: z.string(),
@@ -36,6 +38,8 @@ const resourcePoolSchema = z.object({
   metadata: z.any().optional(),
   employees: z.array(z.string()).optional(), // staff_ids
   demand_matrix: z.array(demandMatrixItemSchema).optional(),
+  // Extra per-staff fields: every staff member assigned to this pool gets each key (once) in pool_fields.
+  staff_fields: staffFieldsSchema.optional(),
 });
 
 const demandUpdateSchema = z.object({
@@ -58,26 +62,11 @@ export async function createPool(req: Request, res: Response) {
     const validatedData = resourcePoolSchema.parse(req.body);
     const wardError = await checkWardInOrganization(validatedData.ward_id, validatedData.organization_id);
     if (wardError) return res.status(400).json({ error: wardError });
-    // Get all existing pools for this organization
-    const existingPools = await prisma.resourcePool.findMany({
-      where: { organization_id: validatedData.organization_id }
-    });
-
-    // Find the maximum number from existing pool_ids
-    let maxNumber = 0;
-    existingPools.forEach(p => {
-      const match = p.pool_id.match(/-(\d{4})$/);
-      if (match && parseInt(match[1]) > maxNumber) {
-        maxNumber = parseInt(match[1]);
-      }
-    });
-    const nextNumber = maxNumber + 1;
-    const pool_id = generatePoolId(validatedData.pool_name, nextNumber);
-
-    const pool = await prisma.resourcePool.create({
-      data: {
+    // pool_id = first 3 letters of the first two words + next free number for that prefix
+    // (pool_id is unique across organizations).
+    const poolPrefix = nameCodePrefix(validatedData.pool_name);
+    const poolData = {
         organization_id: validatedData.organization_id,
-        pool_id: pool_id,
         pool_name: validatedData.pool_name,
         department_id: validatedData.department_id,
         department: await resolveDepartmentName(validatedData.department_id),
@@ -86,11 +75,17 @@ export async function createPool(req: Request, res: Response) {
         location: validatedData.location,
         primary_role: validatedData.primary_role,
         demand_hard: validatedData.demand_hard ?? true,
+        staff_fields: validatedData.staff_fields ?? [],
         static_pct: validatedData.static_pct || 50,
         dynamic_pct: validatedData.dynamic_pct || 50,
         metadata: validatedData.metadata || {},
-      },
-    });
+    };
+    const pool = await createWithLogicalId(
+      poolPrefix,
+      'pool_id',
+      async () => (await prisma.resourcePool.findMany({ where: { pool_id: { startsWith: `${poolPrefix}-` } }, select: { pool_id: true } })).map(p => p.pool_id),
+      pool_id => prisma.resourcePool.create({ data: { ...poolData, pool_id } }),
+    );
 
     if (validatedData.demand_matrix) {
       const weekly_hours = calculateWeeklyHours(validatedData.demand_matrix);
@@ -143,6 +138,7 @@ export async function getPools(req: Request, res: Response) {
         location: p.location,
         primary_role: p.primary_role,
         demand_hard: p.demand_hard,
+        staff_fields: p.staff_fields,
         total_members: totalMembers,
         weekly_hours: latestDemand?.weekly_hours || 0,
         static_pct: p.static_pct,
@@ -204,6 +200,7 @@ export async function getPoolById(req: Request, res: Response) {
           staff_id: e.staff_id,
           name: e.name,
           role: e.designation,
+          pool_fields: e.pool_fields,
           contract_type: e.contract_id?.startsWith('STA') ? 'STATIC' : 'DYNAMIC'
         })),
         resources: (pool.resources as any[]).map(r => ({
@@ -250,16 +247,27 @@ export async function updatePool(req: Request, res: Response) {
     if (validatedData.dynamic_pct) updateData.dynamic_pct = validatedData.dynamic_pct;
     if (validatedData.metadata) updateData.metadata = validatedData.metadata;
 
-    const pool = await prisma.resourcePool.update({
-      where: { pool_id: pool_id },
-      data: updateData,
-    });
+    let staffUpdated: number | undefined;
+    const pool = validatedData.staff_fields
+      ? await prisma.$transaction(async (tx) => {
+          const updated = await tx.resourcePool.update({ where: { pool_id }, data: { ...updateData, staff_fields: validatedData.staff_fields } });
+          // Re-map every member's pool_fields to the new definitions (409 rolls the whole change back).
+          staffUpdated = await syncPoolMembersStaffFields(tx, updated.organization_id, updated.pool_id);
+          return updated;
+        }, { timeout: 30000 })
+      : await prisma.resourcePool.update({ where: { pool_id: pool_id }, data: updateData });
 
     markPlanningDirty(pool.organization_id);
     markSchedulingDirty(pool.organization_id, [pool.pool_id]);
-    res.json({ success: true, data: { ...pool, pool_type: 'human_resource_pool' }, message: 'Pool updated successfully' });
+    res.json({
+      success: true,
+      data: { ...pool, pool_type: 'human_resource_pool' },
+      ...(staffUpdated !== undefined ? { staff_fields_synced: staffUpdated } : {}),
+      message: 'Pool updated successfully',
+    });
   } catch (err: any) {
     logger.error('Error updating pool:', err);
+    if (err instanceof StaffPoolFieldsError) return res.status(err.status).json({ error: err.message });
     if (err.name === 'ZodError') {
       return res.status(400).json({ error: err.issues.map((issue: any) => issue.message).join(', ') });
     }

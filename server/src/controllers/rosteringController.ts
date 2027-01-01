@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import prisma from '../models/prisma';
 import logger from '../config/logger';
 import { getResolvedOrgId } from '../utils/getOrgFilter';
@@ -48,6 +49,31 @@ export async function queryRostering(req: Request, res: Response) {
       return res.json({ success: true, data: rows });
     }
 
+    // employee / pool / date: Postgres returns only the requested key of that view, not the
+    // whole month row (three views of every staff member, ~1 MB for a 400-staff month).
+    const sliceViews: Record<string, { column: string; key?: string; param: string }> = {
+      employee: { column: 'employee_centric', key: employeeId, param: 'employeeId' },
+      pool: { column: 'pool_centric', key: poolId, param: 'poolId' },
+      date: { column: 'date_centric', key: date, param: 'date' },
+    };
+    const slice = sliceViews[view];
+    if (slice) {
+      if (!slice.key) return res.status(400).json({ error: `${slice.param} is required for view=${view}` });
+      const pinned = year && month;
+      const column = Prisma.raw(`"${slice.column}"`);
+      const rows = await prisma.$queryRaw<Array<{ value: unknown }>>`
+        SELECT ${column} -> ${slice.key} AS value FROM "rosterings"
+        WHERE "organization_id" = ${orgId}
+          ${pinned ? Prisma.sql`AND "year" = ${Number(year)} AND "month" = ${Number(month)}` : Prisma.empty}
+        ORDER BY "created_at" DESC LIMIT 1`;
+      if (!rows.length) return res.status(404).json({ error: 'No rostering data found' });
+      if (rows[0].value === null || rows[0].value === undefined) {
+        const what = { employee: 'Employee', pool: 'Pool', date: 'Date' }[view as 'employee' | 'pool' | 'date'];
+        return res.status(404).json({ error: `${what} not found in rostering data` });
+      }
+      return res.json({ success: true, data: rows[0].value });
+    }
+
     // All other views: one row — specific month when year+month given, otherwise latest
     const whereClause: any = { organization_id: orgId };
     if (year && month) {
@@ -70,27 +96,6 @@ export async function queryRostering(req: Request, res: Response) {
 
       case 'stats':
         return res.json({ success: true, data: rostering.stats });
-
-      case 'employee': {
-        if (!employeeId) return res.status(400).json({ error: 'employeeId is required for view=employee' });
-        const centric = rostering.employee_centric as Record<string, any>;
-        if (!centric[employeeId]) return res.status(404).json({ error: 'Employee not found in rostering data' });
-        return res.json({ success: true, data: centric[employeeId] });
-      }
-
-      case 'pool': {
-        if (!poolId) return res.status(400).json({ error: 'poolId is required for view=pool' });
-        const centric = rostering.pool_centric as Record<string, any>;
-        if (!centric[poolId]) return res.status(404).json({ error: 'Pool not found in rostering data' });
-        return res.json({ success: true, data: centric[poolId] });
-      }
-
-      case 'date': {
-        if (!date) return res.status(400).json({ error: 'date is required for view=date' });
-        const centric = rostering.date_centric as Record<string, any>;
-        if (!centric[date]) return res.status(404).json({ error: 'Date not found in rostering data' });
-        return res.json({ success: true, data: centric[date] });
-      }
 
       default:
         return res.status(400).json({ error: 'Invalid view. Use: latest, all, employee, pool, date, stats' });

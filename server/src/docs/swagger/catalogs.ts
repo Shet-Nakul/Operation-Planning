@@ -239,6 +239,7 @@ export const catalogsDocs = {
     post: {
       tags: ['Catalogs'],
       summary: 'Create Department',
+      description: 'The server sets `code` from the name: the first 3 letters of the first two words plus the next free 4-digit number for that prefix in the organization (e.g. "Internal Medicine" -> INT-MED-0001, then "Internal Medicines" -> INT-MED-0002, "Surgery" -> SUR-0001). `code` cannot be sent or changed; renaming keeps it.',
       requestBody: {
         content: {
           'application/json': {
@@ -246,8 +247,8 @@ export const catalogsDocs = {
               type: 'object',
               properties: {
                 organization_id: { type: 'number' },
-                name: { type: 'string', example: 'Emergency' },
-                description: { type: 'string', example: 'Emergency Department' },
+                name: { type: 'string', example: 'Internal Medicine' },
+                description: { type: 'string', example: 'Medical inpatient wards' },
                 status: { type: 'string', example: 'ACTIVE' },
               },
               required: ['organization_id', 'name'],
@@ -255,13 +256,46 @@ export const catalogsDocs = {
           },
         },
       },
-      responses: { 201: { description: 'Created' } },
+      responses: {
+        201: {
+          description: 'Created',
+          content: {
+            'application/json': {
+              example: {
+                success: true,
+                data: {
+                  id: 10, organization_id: 6, code: 'INT-MED-0001', name: 'Internal Medicine', description: 'Medical inpatient wards', status: 'ACTIVE',
+                  created_at: '2027-01-01T14:25:00.000Z', updated_at: '2027-01-01T14:25:00.000Z',
+                },
+                message: 'Department created successfully',
+              },
+            },
+          },
+        },
+        400: { description: 'Validation error (e.g. invalid name)' },
+        409: { description: 'A department with this name already exists for this organization' },
+      },
     },
     get: {
       tags: ['Catalogs'],
       summary: 'Get Departments',
       parameters: [{ name: 'orgId', in: 'query', schema: { type: 'number' } }],
-      responses: { 200: { description: 'Success' } },
+      responses: {
+        200: {
+          description: 'Success',
+          content: {
+            'application/json': {
+              example: {
+                success: true,
+                data: [
+                  { id: 10, organization_id: 6, code: 'INT-MED-0001', name: 'Internal Medicine', description: 'Medical inpatient wards', status: 'ACTIVE', created_at: '2027-01-01T14:25:00.000Z', updated_at: '2027-01-01T14:25:00.000Z' },
+                  { id: 11, organization_id: 6, code: 'SUR-0001', name: 'Surgery', description: 'Surgical inpatient wards', status: 'ACTIVE', created_at: '2027-01-01T14:25:00.000Z', updated_at: '2027-01-01T14:25:00.000Z' },
+                ],
+              },
+            },
+          },
+        },
+      },
     },
   },
   '/api/catalogs/departments/{id}': {
@@ -300,6 +334,7 @@ export const catalogsDocs = {
     post: {
       tags: ['Catalogs'],
       summary: 'Create Ward',
+      description: 'The server sets `code` from the name: the first 3 letters of the first two words plus the next free 4-digit number for that prefix in the organization (e.g. "Cardiology Ward" -> CAR-WAR-0001, then "Cardiology Ward B" -> CAR-WAR-0002, "ICU" -> ICU-0001). `code` cannot be sent or changed; renaming keeps it.',
       requestBody: {
         content: {
           'application/json': {
@@ -307,8 +342,8 @@ export const catalogsDocs = {
               type: 'object',
               properties: {
                 organization_id: { type: 'number' },
-                name: { type: 'string', example: 'General Ward' },
-                description: { type: 'string', example: 'Adult general medical ward' },
+                name: { type: 'string', example: 'Cardiology Ward' },
+                description: { type: 'string', example: 'Internal Medicine · Cardiology Ward' },
                 status: { type: 'string', example: 'ACTIVE' },
               },
               required: ['organization_id', 'name'],
@@ -324,8 +359,8 @@ export const catalogsDocs = {
               example: {
                 success: true,
                 data: {
-                  id: 1, organization_id: 1, name: 'General Ward', description: 'Adult general medical ward', status: 'ACTIVE',
-                  created_at: '2026-12-15T09:00:00.000Z', updated_at: '2026-12-15T09:00:00.000Z',
+                  id: 21, organization_id: 6, code: 'CAR-WAR-0001', name: 'Cardiology Ward', description: 'Internal Medicine · Cardiology Ward', status: 'ACTIVE',
+                  created_at: '2027-01-01T14:25:00.000Z', updated_at: '2027-01-01T14:25:00.000Z',
                 },
                 message: 'Ward created successfully',
               },
@@ -348,8 +383,8 @@ export const catalogsDocs = {
               example: {
                 success: true,
                 data: [
-                  { id: 1, organization_id: 1, name: 'General Ward', description: 'Adult general medical ward', status: 'ACTIVE', created_at: '2026-12-15T09:00:00.000Z', updated_at: '2026-12-15T09:00:00.000Z' },
-                  { id: 2, organization_id: 1, name: 'ICU', description: 'Intensive care unit', status: 'ACTIVE', created_at: '2026-12-15T09:05:00.000Z', updated_at: '2026-12-15T09:05:00.000Z' },
+                  { id: 21, organization_id: 6, code: 'CAR-WAR-0001', name: 'Cardiology Ward', description: 'Internal Medicine · Cardiology Ward', status: 'ACTIVE', created_at: '2027-01-01T14:25:00.000Z', updated_at: '2027-01-01T14:25:00.000Z' },
+                  { id: 22, organization_id: 6, code: 'RES-WAR-0001', name: 'Respiratory Ward', description: 'Internal Medicine · Respiratory Ward', status: 'ACTIVE', created_at: '2027-01-01T14:25:00.000Z', updated_at: '2027-01-01T14:25:00.000Z' },
                 ],
               },
             },
@@ -362,7 +397,7 @@ export const catalogsDocs = {
     put: {
       tags: ['Catalogs'],
       summary: 'Update Ward',
-      description: 'Renaming a ward also updates the `ward` name on every staff member and resource pool assigned to it.',
+      description: 'Renaming a ward also updates the `ward` name on every staff member and resource pool assigned to it. Its `code` stays the same.',
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }],
       requestBody: {
         content: {

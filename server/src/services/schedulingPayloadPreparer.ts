@@ -65,7 +65,7 @@ export async function prepareSchedulePayload(
     );
     
     // Determine start date and horizon.
-    // Dirty trigger (triggerDate supplied): start from today, cover remaining days of current month.
+    // Dirty trigger (triggerDate supplied): start from today, cover through the end of next month.
     // Normal trigger (cron / manual): start from first day of next month, full month.
     const currentDate = appToday(); // calendar day in APP_TIMEZONE
     let startDate: Date;

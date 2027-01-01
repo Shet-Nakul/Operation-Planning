@@ -96,8 +96,8 @@ test('payload: beds with an acuity, roster availability, profiles, history and a
       { unit_id: 'ICU-05', status: 'MAINTENANCE', fields: { acuity_score: 'high' } },
     ],
     staff: [
-      { staff_id: 'S1', competency_score: 9, min_assignment: 1, max_assignment: 3 },
-      { staff_id: 'S2', competency_score: null, min_assignment: null, max_assignment: null },
+      { staff_id: 'S1', pool_fields: { competency_score: 9, min_assignment: 1, max_assignment: 3 } },
+      { staff_id: 'S2', pool_fields: { competency_score: null, min_assignment: null, max_assignment: null } },
     ],
     saved: [
       { staff_id: 'S1', start_at: prep.parseBlockTime('2026-12-30T22:00'), end_at: prep.parseBlockTime('2026-12-31T06:00'), bed_ids: ['ICU-01', 'ICU-03'] },
@@ -139,14 +139,14 @@ test('payload: beds with an acuity, roster availability, profiles, history and a
   assert.deepStrictEqual(summary.problems, []);
   assert.ok(summary.warnings.some(w => w.includes('ICU-05') && w.includes('not a number')));
   assert.deepStrictEqual(summary.beds.map(b => b.bed_id), ['ICU-01', 'ICU-02']);
-  assert.ok(summary.warnings.some(w => w.includes('No competency_score set for S2')));
+  assert.ok(summary.warnings.some(w => w.includes('No pool_fields.competency_score set for S2')));
 });
 
 test('payload errors: filter matches no group, no roster, no occupied beds', async () => {
   const base = {
     roster: { '2026-12-31': { E: ['S1'] } },
     units: [{ unit_id: 'ICU-01', status: 'IN_USE', fields: { acuity_score: 4, bed_id: 'B-12' } }],
-    staff: [{ staff_id: 'S1', competency_score: 9, min_assignment: null, max_assignment: null }],
+    staff: [{ staff_id: 'S1', pool_fields: { competency_score: 9, min_assignment: null, max_assignment: null } }],
   };
   const at = prep.parseBlockTime('2026-12-31T06:00');
   const reject = async (opts, input, status, re) => {
@@ -165,7 +165,7 @@ test('bed_field: the bed id comes from a unit field instead of unit_id', async (
       { unit_id: 'ICU-01', status: 'IN_USE', fields: { acuity_score: 4, bed_id: 'B-12' } },
       { unit_id: 'ICU-02', status: 'IN_USE', fields: { acuity_score: 6 } },
     ],
-    staff: [{ staff_id: 'S1', competency_score: 9, min_assignment: null, max_assignment: null }],
+    staff: [{ staff_id: 'S1', pool_fields: { competency_score: 9, min_assignment: null, max_assignment: null } }],
   });
   const { payload, summary } = await onlyGroup({ at: prep.parseBlockTime('2026-12-31T06:00'), bedField: 'bed_id' });
   assert.deepStrictEqual(payload.data.patient, { 'B-12': { acuteness: 4 } });
@@ -183,8 +183,8 @@ test('allocated = saved results not yet done for the start day and the next day;
       { unit_id: 'ICU-03', status: 'AVAILABLE', fields: {} },
     ],
     staff: [
-      { staff_id: 'S1', competency_score: 9, min_assignment: null, max_assignment: null },
-      { staff_id: 'S2', competency_score: 6, min_assignment: null, max_assignment: null },
+      { staff_id: 'S1', pool_fields: { competency_score: 9, min_assignment: null, max_assignment: null } },
+      { staff_id: 'S2', pool_fields: { competency_score: 6, min_assignment: null, max_assignment: null } },
     ],
     planned: [
       { staff_id: 'S1', start_at: t('2026-12-31T06:00'), end_at: t('2026-12-31T14:00'), bed_ids: ['ICU-01', 'ICU-03'] }, // ICU-03 empty now
@@ -236,4 +236,11 @@ test('groups: staff pools and bed pools with the same department + ward; unmatch
   ]);
   assert.deepStrictEqual(unmatched.map(u => u.pool_id), ['VENT', 'LOOSE', 'WARD-ONLY']);
   assert.match(unmatched.find(u => u.pool_id === 'WARD-ONLY').reason, /No department \/ ICU Ward A/);
+});
+
+test('allocationValues: reads pool_fields, out-of-range or non-integer values count as not set', () => {
+  const { allocationValues } = require('../src/services/allocationPayloadPreparer');
+  assert.deepStrictEqual(allocationValues({ competency_score: 8, min_assignment: 1, max_assignment: 3, badge_no: 'x' }), { competency_score: 8, min_assignment: 1, max_assignment: 3 });
+  assert.deepStrictEqual(allocationValues({ competency_score: 11, min_assignment: -1, max_assignment: 2.5 }), { competency_score: null, min_assignment: null, max_assignment: null });
+  assert.deepStrictEqual(allocationValues(null), { competency_score: null, min_assignment: null, max_assignment: null });
 });

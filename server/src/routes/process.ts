@@ -13,7 +13,13 @@ router.post('/rostering', authenticateJWT, async (req: AuthRequest, res: Respons
         }
         const orgId = getResolvedOrgId(req);
         if (!orgId) return res.status(400).json({ success: false, message: 'Organization ID is required' });
-        const result = await triggerProcess(orgId);
+        // Default: all of next month. from_today: true plans from today through the end of next
+        // month instead (e.g. a fresh database that needs a roster covering today for bed allocation).
+        const fromToday = req.body?.from_today === true;
+        if (req.body?.from_today !== undefined && typeof req.body.from_today !== 'boolean') {
+            return res.status(400).json({ success: false, message: 'from_today must be true or false' });
+        }
+        const result = await triggerProcess(orgId, fromToday ? { triggerDate: new Date() } : undefined);
         if (result.success) {
             res.status(200).json(result);
         } else {

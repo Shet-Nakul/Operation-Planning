@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { createWithLogicalId, nameCodePrefix } from '../utils/logicalId';
 import prisma from '../models/prisma';
 import { z } from 'zod';
 import { contractConfigurationSchema, leaveEntitlementKeyFromName, leaveEntitlementKeySchema } from '../utils/annualEntitlements';
@@ -586,7 +587,14 @@ export async function deleteSkill(req: Request, res: Response) {
 export async function createDepartment(req: Request, res: Response) {
   try {
     const validatedData = departmentSchema.parse(req.body);
-    const department = await prisma.department.create({ data: validatedData });
+    // code = first 3 letters of the first two words + next free number in this organization.
+    const prefix = nameCodePrefix(validatedData.name);
+    const department = await createWithLogicalId(
+      prefix,
+      'code',
+      async () => (await prisma.department.findMany({ where: { organization_id: validatedData.organization_id, code: { startsWith: `${prefix}-` } }, select: { code: true } })).map(d => d.code),
+      code => prisma.department.create({ data: { ...validatedData, code } }),
+    );
     res.status(201).json({ success: true, data: department, message: 'Department created successfully' });
   } catch (err: any) {
     return handleCatalogError(err, res, 'department');
@@ -650,7 +658,14 @@ export async function deleteDepartment(req: Request, res: Response) {
 export async function createWard(req: Request, res: Response) {
   try {
     const validatedData = wardSchema.parse(req.body);
-    const ward = await prisma.ward.create({ data: validatedData });
+    // code = first 3 letters of the first two words + next free number in this organization.
+    const prefix = nameCodePrefix(validatedData.name);
+    const ward = await createWithLogicalId(
+      prefix,
+      'code',
+      async () => (await prisma.ward.findMany({ where: { organization_id: validatedData.organization_id, code: { startsWith: `${prefix}-` } }, select: { code: true } })).map(w => w.code),
+      code => prisma.ward.create({ data: { ...validatedData, code } }),
+    );
     res.status(201).json({ success: true, data: ward, message: 'Ward created successfully' });
   } catch (err: any) {
     return handleCatalogError(err, res, 'ward');

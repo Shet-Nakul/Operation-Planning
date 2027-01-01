@@ -7,6 +7,7 @@ import WebSocket from 'ws';
 import prisma from '../models/prisma';
 import { parseAppDateTime } from '../config/appTime';
 import { AllocationError, AllocationInput, prepareAllocationPayloads, solverDateTime } from './allocationPayloadPreparer';
+import { queueBedAssignmentSync } from './bedAssignmentSync';
 
 export const ALLOCATION_TIMEOUT_MS = 120_000;
 
@@ -114,6 +115,7 @@ async function runAllocationGroups(organizationId: number, input: AllocationInpu
         data: rows.map(r => ({ ...r, organization_id: organizationId, run_id: runId, scope: key })),
       }),
     ]);
+    queueBedAssignmentSync(organizationId); // beds show the new plan for staff already PRESENT
     results.push({
       run_id: runId,
       status: result.status,

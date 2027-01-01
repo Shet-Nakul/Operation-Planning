@@ -12,9 +12,8 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 
-# Container seeding uses db-starter-seed only; never ship or compile seed.ts
-RUN rm -f src/db/seed.ts \
- && npm pkg set prisma.seed="node dist/db/db-starter-seed.js" \
+# Container seeding runs the compiled starter seed
+RUN npm pkg set prisma.seed="node dist/db/db-starter-seed.js" \
  && npm pkg set scripts.seed="node dist/db/db-starter-seed.js"
 
 RUN npx prisma generate

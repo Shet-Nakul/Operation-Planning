@@ -6,6 +6,7 @@ import { startEntitlementAccrualScheduler } from './services/entitlementAccrual'
 import { startPlanningAutoTrigger } from './services/planningAutoTrigger';
 import { startSchedulingAutoTrigger } from './services/schedulingAutoTrigger';
 import { startAllocationAutoTrigger } from './services/allocationAutoTrigger';
+import { startBedAssignmentSync } from './services/bedAssignmentSync';
 
 const BINDING_ADDRESS = process.env.BINDING_ADDRESS || '0.0.0.0';
 const PORT = ENV.PORT;
@@ -19,4 +20,5 @@ app.listen(PORT, BINDING_ADDRESS, () => {
   // startPlanningAutoTrigger();
   startSchedulingAutoTrigger();
   startAllocationAutoTrigger();
+  startBedAssignmentSync();
 });

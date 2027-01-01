@@ -9,7 +9,7 @@ TESTS := $(wildcard scripts/*.test.cjs)
 .DEFAULT_GOAL := help
 
 .PHONY: help build up down stop restart logs ps health shell clean clean-image clean-all \
-	install dev typecheck test migrate migrate-status
+	install dev typecheck test migrate migrate-status seed seed-docker
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target> [PORT=3000] [ENV_FILE=.env]\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -98,3 +98,11 @@ migrate: ## Apply pending database migrations (uses DATABASE_URL from .env)
 
 migrate-status: ## Show which migrations are applied
 	npx prisma migrate status
+
+SERVER_CONTAINER ?= operation-planning-server-1
+
+seed: ## Seed an empty database from .env (RESET=1 rebuilds the Riverside seed organization)
+	npm run seed -- $(if $(RESET),--reset,)
+
+seed-docker: ## Same, inside a running server container (SERVER_CONTAINER=..., RESET=1 rebuilds it)
+	docker exec $(SERVER_CONTAINER) node dist/db/db-starter-seed.js $(if $(RESET),--reset,)

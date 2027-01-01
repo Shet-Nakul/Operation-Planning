@@ -15,8 +15,10 @@ import {
   createLeaveType, getLeaveTypes, updateLeaveType, deleteLeaveType,
 } from '../controllers/catalogsController';
 import { authenticateJWT } from '../middlewares/auth';
+import { intIdParam } from '../middlewares/intIdParam';
 
 const router = Router();
+router.param('id', intIdParam);
 
 router.post('/roles', authenticateJWT, createStaffTag);
 router.get('/roles', authenticateJWT, getStaffTags);

@@ -38,9 +38,7 @@ const staffExample = {
   role_distribution: { 'OR Nurse': 1 },
   weekly_template: {},
   pool_assignments: [{ pool_id: 'OR-NUR-0001', pool_name: 'OR Nursing Pool' }],
-  competency_score: 8,
-  min_assignment: 1,
-  max_assignment: 3,
+  pool_fields: { competency_score: 8, min_assignment: 1, max_assignment: 3, badge_no: 'B-12' },
   availableEntitlements: {
     yearlyEntitledLeaves: 25,
     yearlyEntitledCMLeaves: 10,
@@ -121,9 +119,12 @@ export const staffDocs = {
                     certifications: { type: 'array', items: { type: 'string' } },
                     roles: { type: 'array', items: { type: 'string' } },
                     role_distribution: { type: 'object', additionalProperties: { type: 'number' } },
-                    competency_score: { type: 'integer', minimum: 0, maximum: 10, nullable: true, example: 8, description: 'Patient allocation (POST /api/allocation): skill level 0-10. A patient can only be given to staff whose competency is at least the patient\'s acuity. Not set = the allocation request\'s defaults.competency_score (5). Sent to the solver as "competency".' },
-                    min_assignment: { type: 'integer', minimum: 0, nullable: true, example: 1, description: 'Patient allocation: fewest patients per time block (soft unless the run makes it hard).' },
-                    max_assignment: { type: 'integer', minimum: 0, nullable: true, example: 3, description: 'Patient allocation: most patients per time block. Must be >= min_assignment.' },
+                    pool_fields: {
+                      type: 'object',
+                      additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }], nullable: true },
+                      example: { competency_score: 8, min_assignment: 1, max_assignment: 3, badge_no: 'B-12' },
+                      description: 'Values of the staff fields of this staff member\'s pools (each pool\'s `staff_fields`, see POST /api/pools). The server adds every key of the assigned pools with its default, once per key: a key already held from another pool keeps its value. Keys are removed only when a pool is unassigned (those no remaining pool defines). Send only the keys to change; `null` clears one. A key none of their pools defines, or a value of the wrong type (`float` any number, `number` a whole number), gets 400.\n\n**Bed allocation** reads `competency_score` (0-10; a bed needs competency >= its acuity), `min_assignment` and `max_assignment` (beds per block, min <= max) from here; they are no longer fixed staff fields. Sending them directly in professional_secondary_details gets 400.',
+                    },
                     weekly_template: {
                       type: 'object',
                       description:
@@ -165,6 +166,31 @@ export const staffDocs = {
               },
               required: ['organization_id', 'personal_details'],
             },
+            examples: {
+              poolDefaults: {
+                summary: 'Create in a pool: gets every staff_fields key of the pool at its default',
+                description: 'POS-REC-0024 defines competency_score (default 7), min_assignment (1), max_assignment (4) and badge_no ("NONE"). The new staff member gets all four keys with those values.',
+                value: {
+                  organization_id: 5,
+                  personal_details: { name: 'Nurse Priya Nair', email: 'priya.nair@riverside-demo.test' },
+                  professional_primary_details: { contract_id: 'RMC-DYN-FT', department_id: 9, ward_id: 15, roles: ['Registered Nurse'] },
+                  professional_secondary_details: { pool_assignments: [{ pool_id: 'POS-REC-0024', pool_name: 'Post-Op Recovery Registered Nurses' }] },
+                },
+              },
+              poolDefaultsWithOverride: {
+                summary: 'Create in a pool and set some pool_fields values at once',
+                description: 'Keys you send replace the pool default; keys you leave out get it. Only keys the assigned pools define are accepted.',
+                value: {
+                  organization_id: 5,
+                  personal_details: { name: 'Nurse Omar Haddad' },
+                  professional_primary_details: { contract_id: 'RMC-DYN-FT', department_id: 9, ward_id: 15, roles: ['Registered Nurse'] },
+                  professional_secondary_details: {
+                    pool_assignments: [{ pool_id: 'POS-REC-0024', pool_name: 'Post-Op Recovery Registered Nurses' }],
+                    pool_fields: { competency_score: 9, badge_no: 'B-12' },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -198,7 +224,17 @@ export const staffDocs = {
             },
           },
         },
-        400: { description: 'Validation error' },
+        400: {
+          description: 'Validation error',
+          content: {
+            'application/json': {
+              examples: {
+                oldFixedField: { summary: 'Allocation fields are pool fields now', value: { error: 'competency_score is now a pool field: send it as pool_fields.competency_score (the staff member\'s pools must define it in staff_fields)' } },
+                unknownKey: { summary: 'Key no assigned pool defines', value: { error: 'pool_fields.locker is not defined by this staff member\'s pools (defined: competency_score, min_assignment, max_assignment)' } },
+              },
+            },
+          },
+        },
       },
     },
     get: {
@@ -265,6 +301,24 @@ export const staffDocs = {
                 summary: 'Other updates leave availableEntitlements unchanged',
                 value: { personal_details: { name: 'Nurse Ava Chen', phone: '+1 555 0100' } },
               },
+              setPoolFields: {
+                summary: 'Set pool_fields values (partial; null clears one)',
+                description: 'Only keys defined by the staff member\'s pools are accepted, each type-checked. competency_score 0-10, min_assignment/max_assignment >= 0 with min <= max.',
+                value: { professional_secondary_details: { pool_fields: { competency_score: 9, max_assignment: 3, badge_no: 'B-12' } } },
+              },
+              addSecondPool: {
+                summary: 'Assign a second pool: only its new keys are added, shared keys keep their value',
+                description: 'The staff member is in POS-REC-0024 (competency_score 9, min 1, max 3, badge_no "B-12"). GEN-FLO-0001 also defines the three allocation keys and overtime_rate (default 1.5). Result: the allocation keys and badge_no are unchanged, overtime_rate: 1.5 is added.',
+                value: { professional_secondary_details: { pool_assignments: [
+                  { pool_id: 'POS-REC-0024', pool_name: 'Post-Op Recovery Registered Nurses' },
+                  { pool_id: 'GEN-FLO-0001', pool_name: 'General Float Nurses' },
+                ] } },
+              },
+              removePool: {
+                summary: 'Unassign a pool: keys no remaining pool defines are removed',
+                description: 'Removing POS-REC-0024 drops badge_no (only that pool had it); the allocation keys and overtime_rate stay because GEN-FLO-0001 defines them.',
+                value: { professional_secondary_details: { pool_assignments: [{ pool_id: 'GEN-FLO-0001', pool_name: 'General Float Nurses' }] } },
+              },
             },
           },
         },
@@ -300,7 +354,20 @@ export const staffDocs = {
             },
           },
         },
-        400: { description: 'Validation error' },
+        400: {
+          description: 'Validation error',
+          content: {
+            'application/json': {
+              examples: {
+                oldFixedField: { summary: 'Allocation fields are pool fields now', value: { error: 'competency_score is now a pool field: send it as pool_fields.competency_score (the staff member\'s pools must define it in staff_fields)' } },
+                unknownKey: { summary: 'Key no assigned pool defines', value: { error: 'pool_fields.locker is not defined by this staff member\'s pools (defined: competency_score, min_assignment, max_assignment)' } },
+                outOfRange: { summary: 'competency_score outside 0-10', value: { error: 'pool_fields.competency_score must be between 0 and 10' } },
+                minAboveMax: { summary: 'min_assignment greater than max_assignment', value: { error: 'pool_fields.min_assignment cannot exceed max_assignment' } },
+                wrongType: { summary: 'Value of the wrong type (number field sent a string)', value: { error: 'pool_fields.competency_score must be a whole number' } },
+              },
+            },
+          },
+        },
         403: { description: 'Staff access denied' },
         404: { description: 'Staff member not found' },
       },

@@ -118,6 +118,7 @@ export const rosteringDocs = {
         '',
         '**Target period depends on how the run was triggered:**',
         '- Cron / manual (`POST /api/rostering`): `start_date` = first day of next calendar month, `horizon` = full month length.',
+        '- Manual with `"from_today": true`: `start_date` = today, `horizon` = through the end of next month, all groups (replaces those month rows). Use it when today needs a roster, e.g. a fresh database before bed allocation.',
         '- Dirty auto-trigger: `start_date` = today (in `APP_TIMEZONE`), `horizon` = through the end of next month.',
         '',
         '**Auto-trigger (pool-scoped):** every 10 s, if pools are marked dirty for an org, only the groups containing those pools are re-rostered',
@@ -135,6 +136,7 @@ export const rosteringDocs = {
               required: ['organizationId'],
               properties: {
                 organizationId: { type: 'integer', description: 'Organization to roster for' },
+                from_today: { type: 'boolean', default: false, description: 'Plan from today through the end of next month instead of next month only' },
               },
             },
           },

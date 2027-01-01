@@ -27,7 +27,10 @@ const idParam: OpenAPIV3.ParameterObject = {
 
 const notes =
   'One entry per staff member, date and shift. `created_by` / `updated_by` are set by the server to the logged-in user ' +
-  '(they cannot be sent). Writes need ADMIN, or a `write:attendance` / `manage:attendance` permission.';
+  '(they cannot be sent). Writes need ADMIN, or a `write:attendance` / `manage:attendance` permission.\n\n' +
+  '**Bed assignment:** marking someone PRESENT writes their allocated beds for the block running now onto each bed ' +
+  '(`assigned_to` / `assigned_at` / `estimated_release` on `/api/resources/units`). Changing them to ABSENT, or deleting the entry, ' +
+  'releases those beds. See Bed Allocation.';
 
 export const attendanceDocs: OpenAPIV3.PathsObject = {
   '/api/attendance': {

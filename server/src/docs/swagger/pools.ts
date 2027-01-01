@@ -117,6 +117,104 @@ const poolPathParam = { name: 'pool_id', in: 'path', required: true, schema: { t
 const resourcePathParam = { name: 'resource_id', in: 'path', required: true, schema: { type: 'string' }, example: 'TRA-BED-0001' };
 const reservationPathParam = { name: 'reservation_id', in: 'path', required: true, schema: { type: 'string' }, example: 'RES-TRABET-0001' };
 
+const staffFieldsDoc = {
+  type: 'array',
+  description:
+    'Extra fields every staff member assigned to this pool gets in their `pool_fields`. Each entry: `key` (snake_case), optional `label`, `type` (`string`, `float` = any number such as 1.5, `number` = a whole number such as 4) and optional `default` (must fit the type; omitted = null).\n\n' +
+    '**How staff get them**\n' +
+    '- When a staff member is assigned to the pool (staff create, or `pool_assignments` on update), each key is added with its default.\n' +
+    '- A key the staff member already has from another pool is **not added again**: it keeps its current value, and the first pool that brought it decides its type.\n' +
+    '- Keys are removed only when a pool is unassigned: then every key that none of the remaining pools defines goes.\n' +
+    '- Changing this list on `PUT /api/pools/{pool_id}` updates every member straight away: new keys are added at their default; a key taken off the list stays with the staff member (until they leave a pool). If a stored value no longer fits a changed type, nothing is saved and the response is 409. The response has `staff_fields_synced` = members changed.',
+  items: {
+    type: 'object',
+    required: ['key', 'type'],
+    properties: {
+      key: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,63}$', example: 'overtime_rate' },
+      label: { type: 'string', example: 'Overtime rate' },
+      type: { type: 'string', enum: ['string', 'float', 'number'], example: 'float' },
+      default: { oneOf: [{ type: 'string' }, { type: 'number' }], nullable: true, example: 1.5 },
+    },
+  },
+  example: [
+    { key: 'badge_no', label: 'Badge number', type: 'string', default: 'NONE' },
+    { key: 'overtime_rate', label: 'Overtime rate', type: 'float', default: 1.5 },
+    { key: 'on_call_days', label: 'On-call days', type: 'number', default: 4 },
+  ],
+};
+
+// Worked examples of staff pool fields (a Post-Op Recovery ward pool of the seed; values as returned by the API).
+const allocationFieldDefs = [
+  { key: 'competency_score', label: 'Competency (0-10)', type: 'number', default: 7 },
+  { key: 'min_assignment', label: 'Min beds per block', type: 'number', default: 1 },
+  { key: 'max_assignment', label: 'Max beds per block', type: 'number', default: 4 },
+];
+const staffFieldsExamples = {
+  wardPoolWithFields: {
+    summary: 'Ward pool with bed-allocation fields and two extra fields',
+    description: 'Every staff member assigned to this pool gets competency_score 7, min_assignment 1, max_assignment 4, badge_no "NONE" and overtime_rate 1.5 in their pool_fields (keys they already have from another pool keep their value).',
+    value: {
+      organization_id: 5,
+      pool_name: 'Post-Op Recovery Registered Nurses',
+      department_id: 9,
+      ward_id: 15,
+      primary_role: 'Registered Nurse',
+      staff_fields: [
+        ...allocationFieldDefs,
+        { key: 'badge_no', label: 'Badge number', type: 'string', default: 'NONE' },
+        { key: 'overtime_rate', label: 'Overtime rate', type: 'float', default: 1.5 },
+      ],
+    },
+  },
+  floatPoolFields: {
+    summary: 'Float pool sharing overtime_rate and adding on_call_days',
+    description: 'A nurse already holding overtime_rate from a ward pool keeps that value when assigned here; only on_call_days is added.',
+    value: {
+      organization_id: 5,
+      pool_name: 'Surgery Float Nurses',
+      department_id: 9,
+      primary_role: 'Registered Nurse',
+      staff_fields: [
+        { key: 'overtime_rate', label: 'Overtime rate', type: 'float', default: 2 },
+        { key: 'on_call_days', label: 'On-call days', type: 'number', default: 4 },
+      ],
+    },
+  },
+  noFields: {
+    summary: 'Pool without extra fields',
+    value: { organization_id: 5, pool_name: 'Theatre Porters', department_id: 9, primary_role: 'Nursing Assistant' },
+  },
+};
+const staffFieldsUpdateExamples = {
+  addField: {
+    summary: 'Add a field: every member gets it at once with its default',
+    description: 'The full list is sent (it replaces the old one). Members get locker = "L-0"; a field left off the list (here overtime_rate) stays with the staff who have it.',
+    value: {
+      staff_fields: [
+        ...allocationFieldDefs,
+        { key: 'badge_no', label: 'Badge number', type: 'string', default: 'NONE' },
+        { key: 'locker', label: 'Locker', type: 'string', default: 'L-0' },
+      ],
+    },
+  },
+  allocationDefaults: {
+    summary: 'Set bed-allocation defaults for new members',
+    description: 'Existing members keep their own values; staff assigned from now on get competency_score 8.',
+    value: {
+      staff_fields: [
+        { key: 'competency_score', label: 'Competency (0-10)', type: 'number', default: 8 },
+        { key: 'min_assignment', label: 'Min beds per block', type: 'number', default: 1 },
+        { key: 'max_assignment', label: 'Max beds per block', type: 'number', default: 3 },
+      ],
+    },
+  },
+  typeChangeConflict: {
+    summary: 'Change a type that breaks stored values (409)',
+    description: 'locker holds "L-9" for a member; making it a number is refused and nothing is saved.',
+    value: { staff_fields: [...allocationFieldDefs, { key: 'locker', label: 'Locker', type: 'number', default: 0 }] },
+  },
+};
+
 export const poolsDocs = {
   '/api/pools': {
     get: {
@@ -159,6 +257,7 @@ export const poolsDocs = {
                         location: { type: 'string' },
                         primary_role: { type: 'string', description: 'Clinical role this pool primarily covers (StaffTag name)' },
                         demand_hard: { type: 'boolean', example: true, description: 'Whether the roster solver must meet this pool\'s demand exactly (sent as pool_demand_hard). Default true.' },
+                        staff_fields: staffFieldsDoc,
                         total_members: { type: 'number', description: 'Staff currently assigned via pool_assignments' },
                         weekly_hours: { type: 'number' },
                         static_pct: { type: 'number' },
@@ -200,12 +299,14 @@ export const poolsDocs = {
                 location: { type: 'string' },
                 primary_role: { type: 'string', description: 'Primary clinical role (must match a StaffTag name)', example: 'Senior Surgeon' },
                 demand_hard: { type: 'boolean', default: true, example: true, description: 'true (default): the roster solver must meet this pool\'s demand exactly (hard rule). false: demand is a soft target the solver tries to meet. Sent to the solver as pool_demand_hard[pool_id].' },
+                staff_fields: staffFieldsDoc,
                 static_pct: { type: 'number', default: 50, description: 'Target % of STATIC contract staff in this pool' },
                 dynamic_pct: { type: 'number', default: 50, description: 'Target % of DYNAMIC contract staff in this pool' },
                 metadata: { type: 'object' },
                 demand_matrix: { type: 'array', items: demandMatrixItemSchema, description: 'Initial shift demand config (optional — can be set later via PUT /demand)' },
               },
             },
+            examples: staffFieldsExamples,
           },
         },
       },
@@ -214,6 +315,28 @@ export const poolsDocs = {
           description: 'Human resource pool created',
           content: {
             'application/json': {
+              example: {
+                success: true,
+                data: {
+                  pool_type: 'human_resource_pool',
+                  id: 112,
+                  organization_id: 5,
+                  pool_id: 'POS-REC-0024',
+                  pool_name: 'Post-Op Recovery Registered Nurses',
+                  department_id: 9,
+                  department: 'Surgery',
+                  ward_id: 15,
+                  ward: 'Post-Op Recovery Ward',
+                  primary_role: 'Registered Nurse',
+                  demand_hard: true,
+                  staff_fields: [
+                    ...allocationFieldDefs,
+                    { key: 'badge_no', label: 'Badge number', type: 'string', default: 'NONE' },
+                    { key: 'overtime_rate', label: 'Overtime rate', type: 'float', default: 1.5 },
+                  ],
+                },
+                message: 'Pool created successfully',
+              },
               schema: {
                 type: 'object',
                 properties: {
@@ -232,8 +355,11 @@ export const poolsDocs = {
             },
           },
         },
-        400: { description: 'Validation error' },
         409: { description: 'Pool name already exists for this org' },
+        400: {
+          description: 'Invalid staff_fields (or other validation error)',
+          content: { 'application/json': { example: { error: 'staff_fields[].key must be snake_case (a-z, 0-9, _), starting with a letter, max 64 chars, staff_fields[].type must be string, float or number, staff_fields "days" default: pool_fields.days must be a whole number' } } },
+        },
       },
     },
   },
@@ -301,10 +427,15 @@ export const poolsDocs = {
                 location: { type: 'string' },
                 primary_role: { type: 'string' },
                 demand_hard: { type: 'boolean', example: false, description: 'Change whether this pool\'s demand is a hard rule for the roster solver.' },
+                staff_fields: { ...staffFieldsDoc, description: 'Replaces the pool\'s staff fields and updates every member\'s pool_fields (see POST /api/pools). 409 if a stored value no longer fits a changed type; nothing is saved then.' },
                 static_pct: { type: 'number' },
                 dynamic_pct: { type: 'number' },
                 metadata: { type: 'object' },
               },
+            },
+            examples: {
+              ...staffFieldsUpdateExamples,
+              demandSoft: { summary: 'Other changes (no staff_fields): members untouched', value: { demand_hard: false } },
             },
           },
         },
@@ -319,13 +450,37 @@ export const poolsDocs = {
                 properties: {
                   success: { type: 'boolean' },
                   data: { type: 'object', properties: { ...poolTypeField } },
+                  staff_fields_synced: { type: 'integer', description: 'Only when staff_fields was sent: members whose pool_fields changed.' },
                   message: { type: 'string' },
                 },
+              },
+              example: {
+                success: true,
+                data: {
+                  pool_type: 'human_resource_pool',
+                  pool_id: 'POS-REC-0024',
+                  pool_name: 'Post-Op Recovery Registered Nurses',
+                  staff_fields: [
+                    ...allocationFieldDefs,
+                    { key: 'badge_no', label: 'Badge number', type: 'string', default: 'NONE' },
+                    { key: 'locker', label: 'Locker', type: 'string', default: 'L-0' },
+                  ],
+                },
+                staff_fields_synced: 26,
+                message: 'Pool updated successfully',
               },
             },
           },
         },
+        400: {
+          description: 'Invalid staff_fields',
+          content: { 'application/json': { example: { error: 'staff_fields "competency_score" is used by bed allocation and must have type number' } } },
+        },
         404: { description: 'Pool not found' },
+        409: {
+          description: 'A stored member value no longer fits a changed type; nothing was saved',
+          content: { 'application/json': { example: { error: 'Existing staff values don\'t fit the new types: STAFF-IS-0002.locker = "L-9"' } } },
+        },
       },
     },
   },

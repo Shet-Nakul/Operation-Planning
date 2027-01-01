@@ -1,10 +1,11 @@
 import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
+import { contractConfigurationSchema } from '../utils/annualEntitlements';
 import logger from '../config/logger';
 import { generateContractId } from '../utils/generateContractId';
 import { getOrgFilter } from '../utils/getOrgFilter';
-import { markSchedulingDirty } from '../services/schedulingAutoTrigger';
+import { markContractStaffDirty } from '../services/schedulingAutoTrigger';
 
 const contractSchema = z.object({
   organization_id: z.number(),
@@ -12,7 +13,7 @@ const contractSchema = z.object({
   type: z.enum(['STATIC', 'DYNAMIC']),
   status: z.string().optional(),
   staff_tags: z.array(z.string()).optional(),
-  configuration: z.any().optional(),
+  configuration: contractConfigurationSchema.optional(),
   global_settings: z.any().optional(),
   metadata: z.any().optional(),
 });
@@ -55,7 +56,7 @@ export async function createContract(req: Request, res: Response) {
         metadata: validatedData.metadata || {},
       },
     });
-    markSchedulingDirty(contract.organization_id);
+    await markContractStaffDirty(contract.organization_id, [contract.contract_id]);
     res.status(201).json({ success: true, data: contract, message: 'Contract created successfully' });
   } catch (err: any) {
     logger.error('Error creating contract:', err);
@@ -104,7 +105,7 @@ export async function updateContract(req: Request, res: Response) {
       where: { id: Number(id) },
       data: validatedData,
     });
-    markSchedulingDirty(contract.organization_id);
+    await markContractStaffDirty(contract.organization_id, [contract.contract_id]);
     res.json({ success: true, data: contract, message: 'Contract updated successfully' });
   } catch (err: any) {
     logger.error('Error updating contract:', err);
@@ -124,7 +125,7 @@ export async function deleteContract(req: Request, res: Response) {
     await prisma.contract.delete({
       where: { id: Number(id) },
     });
-    markSchedulingDirty(existingContract.organization_id);
+    await markContractStaffDirty(existingContract.organization_id, [existingContract.contract_id]);
     res.json({ success: true, message: 'Contract deleted successfully' });
   } catch (err: any) {
     logger.error('Error deleting contract:', err);

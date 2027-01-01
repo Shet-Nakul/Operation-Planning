@@ -77,7 +77,7 @@ const timeWindowsSchema = {
     earliest_date: {
       type: 'string',
       example: '2026-08-12T00:00',
-      description: 'Earliest the surgery may start (bare UTC datetime, no timezone suffix).',
+      description: 'Earliest the surgery may start (bare datetime, no timezone suffix; read as APP_TIMEZONE local time).',
     },
     latest_date: {
       type: 'string',

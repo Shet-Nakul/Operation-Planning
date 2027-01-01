@@ -17,10 +17,16 @@ import rosteringRoutes from './rostering';
 import surgeryRoutes from './surgeries';
 import surgeryPlanResultsRoutes from './surgeryPlanResults';
 import leaveRequestRoutes from './leaveRequests';
+import attendanceRoutes from './attendance';
+import allocationRoutes from './allocation';
+import { authenticateJWT, authorizeApiRequest } from '../middlewares/auth';
+import { changePassword } from '../controllers/authController';
 
 const router = Router();
 
 router.use('/auth', authRoutes);
+router.use('/api', authenticateJWT, authorizeApiRequest);
+router.post('/api/account/password', changePassword);
 router.use('/api/organizations', organizationRoutes);
 router.use('/api/users', userRoutes);
 router.use('/api/roles', roleRoutes);
@@ -33,6 +39,8 @@ router.use('/api/rosterings', rosteringRoutes);
 router.use('/api/surgeries', surgeryRoutes);
 router.use('/api/surgery-plans', surgeryPlanResultsRoutes);
 router.use('/api/staff-requests', leaveRequestRoutes);
+router.use('/api/attendance', attendanceRoutes);
+router.use('/api/allocation', allocationRoutes);
 
 // New catalog and configuration routes from req.md
 router.use('/api/catalogs', catalogRoutes);

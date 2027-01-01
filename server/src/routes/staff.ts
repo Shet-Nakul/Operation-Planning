@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import * as staffController from '../controllers/staffController';
 import { authenticateJWT } from '../middlewares/auth';
+import { intIdParam } from '../middlewares/intIdParam';
 
 const router = Router();
+router.param('id', intIdParam);
 
 // Apply authentication middleware to all staff routes
 router.use(authenticateJWT);

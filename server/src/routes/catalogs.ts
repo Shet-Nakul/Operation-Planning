@@ -5,6 +5,7 @@ import {
   createSpecialization, getSpecializations, updateSpecialization, deleteSpecialization,
   createSkill, getSkills, updateSkill, deleteSkill,
   createDepartment, getDepartments, updateDepartment, deleteDepartment,
+  createWard, getWards, updateWard, deleteWard,
   createShift, getShifts, updateShift, deleteShift,
   createOperationType, getOperationTypes, updateOperationType, deleteOperationType,
   createPhaseResource, getPhaseResources, updatePhaseResource, deletePhaseResource,
@@ -14,8 +15,10 @@ import {
   createLeaveType, getLeaveTypes, updateLeaveType, deleteLeaveType,
 } from '../controllers/catalogsController';
 import { authenticateJWT } from '../middlewares/auth';
+import { intIdParam } from '../middlewares/intIdParam';
 
 const router = Router();
+router.param('id', intIdParam);
 
 router.post('/roles', authenticateJWT, createStaffTag);
 router.get('/roles', authenticateJWT, getStaffTags);
@@ -41,6 +44,11 @@ router.post('/departments', authenticateJWT, createDepartment);
 router.get('/departments', authenticateJWT, getDepartments);
 router.put('/departments/:id', authenticateJWT, updateDepartment);
 router.delete('/departments/:id', authenticateJWT, deleteDepartment);
+
+router.post('/wards', authenticateJWT, createWard);
+router.get('/wards', authenticateJWT, getWards);
+router.put('/wards/:id', authenticateJWT, updateWard);
+router.delete('/wards/:id', authenticateJWT, deleteWard);
 
 router.post('/shift', authenticateJWT, createShift);
 router.get('/shift', authenticateJWT, getShifts);

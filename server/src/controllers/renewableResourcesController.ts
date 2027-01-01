@@ -1,9 +1,14 @@
+import type { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
 import prisma from '../models/prisma';
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { getOrgFilter } from '../utils/getOrgFilter';
 import { markPlanningDirty } from '../services/planningAutoTrigger';
+import { appClockParts, appTimeString, parseAppDateTime } from '../config/appTime';
+import { resolveWardName, checkWardInOrganization } from '../utils/resolveWardName';
+import { recordResourceEvents, diffValues, eventRange, EventQueryError, RESOURCE_EVENT_TYPES, type ResourceEventInput } from '../services/resourceEvents';
+import { unitFieldsSchema, readUnitFields, defaultUnitFieldValues, mergeUnitFieldValues, remapUnitFieldValues } from '../utils/unitFields';
 
 const DAYS = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'] as const;
 const TIME_RE = /^\d{2}:\d{2}$/;
@@ -36,6 +41,7 @@ const resourceUnitSchema = z.object({
   variant: z.string().optional(),
   attributes: z.any().optional(),
   status: z.string().optional(),
+  fields: z.record(z.any()).optional(), // values of the pool's unit_fields
 });
 
 function computeCurrentStatus(
@@ -49,20 +55,21 @@ function computeCurrentStatus(
 
   // 1. Active reservation covering now → RESERVED
   for (const r of activeReservations) {
-    const from = new Date(r.from_datetime + (r.from_datetime.includes('Z') || r.from_datetime.includes('+') ? '' : 'Z'));
-    const to   = new Date(r.to_datetime   + (r.to_datetime.includes('Z')   || r.to_datetime.includes('+')   ? '' : 'Z'));
+    const from = parseAppDateTime(r.from_datetime); // no offset = wall-clock time in APP_TIMEZONE
+    const to   = parseAppDateTime(r.to_datetime);
     if (nowMs >= from.getTime() && nowMs <= to.getTime()) {
       return { current_status: 'RESERVED', status_till: r.to_datetime };
     }
   }
 
   // 2. Block booking covering now → BLOCKED
-  const todayDay = DAYS[now.getUTCDay() === 0 ? 6 : now.getUTCDay() - 1];
-  const nowTime = `${String(now.getUTCHours()).padStart(2,'0')}:${String(now.getUTCMinutes()).padStart(2,'0')}`;
+  const weekday = appClockParts(now).weekday; // APP_TIMEZONE
+  const todayDay = DAYS[weekday === 0 ? 6 : weekday - 1];
+  const nowTime = appTimeString(now);
   for (const bb of blockBookings) {
     if (bb.type === 'date_range') {
-      const from = new Date(bb.from + (bb.from.includes('Z') || bb.from.includes('+') ? '' : 'Z'));
-      const to   = new Date(bb.to   + (bb.to.includes('Z')   || bb.to.includes('+')   ? '' : 'Z'));
+      const from = parseAppDateTime(bb.from);
+      const to   = parseAppDateTime(bb.to);
       if (nowMs >= from.getTime() && nowMs <= to.getTime()) {
         return { current_status: 'BLOCKED', status_till: bb.to };
       }
@@ -81,6 +88,11 @@ function computeCurrentStatus(
   return { current_status: storedStatus, status_till: statusTill ? statusTill.toISOString() : null };
 }
 
+const unitSnapshot = (u: { status: string; variant?: string | null; attributes?: unknown; fields?: unknown }) => ({ status: u.status, variant: u.variant ?? null, attributes: u.attributes ?? {}, fields: u.fields ?? {} });
+
+// unit_id is unique across all pools, so an auto-generated id can clash with another pool's units.
+const UNIT_ID_TAKEN = 'A unit_id is already used (unit ids are unique across all pools). Choose a different unit_prefix or unit_id.';
+
 function formatUnit(u: any, reservations: Array<{ from_datetime: string; to_datetime: string }> = []) {
   const { current_status, status_till } = computeCurrentStatus(
     u.status,
@@ -95,6 +107,7 @@ function formatUnit(u: any, reservations: Array<{ from_datetime: string; to_date
     status_till,
     variant: u.variant,
     attributes: u.attributes,
+    fields: u.fields ?? {},
     block_bookings: u.block_bookings || [],
     assigned_to: u.assigned_to,
     assigned_at: u.assigned_at,
@@ -121,14 +134,26 @@ const renewableResourcePoolSchema = z.object({
   pool_name: z.string(),
   resource_type: z.enum(['BED', 'EQUIPMENT', 'ROOM', 'DEVICE', 'VEHICLE']),
   department: z.string().optional(),
+  ward_id: z.number().int().positive().nullable().optional(), // optional Ward catalog id, same as /api/pools
   location: z.string().optional(),
   total_capacity: z.number(),
   weekly_template: weeklyTemplateSchema.optional(),
   unit_prefix: z.string().optional(),
   default_variant: z.string().optional(),
   default_attributes: z.any().optional(),
+  unit_fields: unitFieldsSchema.optional(), // custom fields every unit of this pool carries
   metadata: z.any().optional(),
 });
+
+// PUT /api/resources/pools/:pool_id — descriptive fields only (capacity and weekly_template have their own endpoints).
+const updateRenewablePoolSchema = z.object({
+  pool_name: z.string().min(1).optional(),
+  department: z.string().nullable().optional(),
+  ward_id: z.number().int().positive().nullable().optional(), // null clears it
+  location: z.string().nullable().optional(),
+  status: z.enum(['OPERATIONAL', 'MAINTENANCE', 'DECOMMISSIONED']).optional(),
+  unit_fields: unitFieldsSchema.optional(), // replaces the list; units are re-mapped (409 if a value no longer fits)
+}).strict();
 
 const updateCapacitySchema = z.object({
   total_capacity: z.number(),
@@ -142,26 +167,33 @@ const updateUnitSchema = z.object({
   status: z.string().optional(),
   status_till: z.string().optional().nullable(),
   block_bookings: z.array(blockBookingSchema).optional(),
+  fields: z.record(z.any()).optional(), // partial: only the keys sent change; null clears a value
   reason: z.string().optional(),
 });
 
 export async function createRenewablePool(req: Request, res: Response) {
   try {
     const validatedData = renewableResourcePoolSchema.parse(req.body);
+    const wardError = await checkWardInOrganization(validatedData.ward_id, validatedData.organization_id);
+    if (wardError) return res.status(400).json({ error: wardError });
     
     // Auto-generate pool_id if not provided
     const pool_id = `${validatedData.unit_prefix || validatedData.resource_type}-${validatedData.resource_type}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const pool = await prisma.renewableResourcePool.create({
+    const pool = await prisma.$transaction(async tx => {
+    const pool = await tx.renewableResourcePool.create({
       data: {
         organization_id: validatedData.organization_id,
         pool_id: pool_id,
         pool_name: validatedData.pool_name,
         resource_type: validatedData.resource_type,
         department: validatedData.department,
+        ward_id: validatedData.ward_id ?? null,
+        ward: await resolveWardName(validatedData.ward_id),
         location: validatedData.location,
         total_capacity: validatedData.total_capacity,
         weekly_template: validatedData.weekly_template || {},
+        unit_fields: validatedData.unit_fields ?? [],
         status: "OPERATIONAL",
         metadata: {
           ...(validatedData.metadata || {}),
@@ -182,11 +214,20 @@ export async function createRenewablePool(req: Request, res: Response) {
         status: "AVAILABLE",
         variant: validatedData.default_variant || "STANDARD",
         attributes: validatedData.default_attributes || {},
+        fields: defaultUnitFieldValues(readUnitFields(validatedData.unit_fields)) as any,
       });
     }
 
-    await prisma.resourceUnit.createMany({
+    await tx.resourceUnit.createMany({
       data: unitsData
+    });
+    await recordResourceEvents(tx, req, [
+      { organization_id: pool.organization_id, pool_id: pool.pool_id, event_type: 'POOL_CREATED',
+        details: { pool_name: pool.pool_name, resource_type: pool.resource_type, total_capacity: pool.total_capacity, department: pool.department, ward_id: pool.ward_id, location: pool.location, unit_fields: pool.unit_fields } },
+      ...unitsData.map(u => ({ organization_id: pool.organization_id, pool_id: pool.pool_id, unit_id: u.unit_id, event_type: 'UNIT_CREATED' as const,
+        details: { source: 'pool_created', ...unitSnapshot(u) } })),
+    ]);
+    return pool;
     });
 
     const createdUnits = await prisma.resourceUnit.findMany({
@@ -200,6 +241,8 @@ export async function createRenewablePool(req: Request, res: Response) {
       pool_name: pool.pool_name,
       resource_type: pool.resource_type,
       department: pool.department,
+      ward_id: pool.ward_id,
+      ward: pool.ward,
       location: pool.location,
       total_capacity: pool.total_capacity,
       in_use: 0,
@@ -210,17 +253,20 @@ export async function createRenewablePool(req: Request, res: Response) {
       resources: createdUnits.map(u => u.unit_id),
       weekly_template: pool.weekly_template || {},
       reservations: pool.reservations || [],
+      unit_fields: pool.unit_fields ?? [],
       units_preview: createdUnits.map((u) => ({
         unit_id: u.unit_id,
         status: u.status,
         variant: u.variant,
         attributes: u.attributes,
+        fields: u.fields ?? {},
       })),
       metadata: pool.metadata,
     });
     markPlanningDirty(pool.organization_id);
   } catch (err: any) {
     if (err.name === 'ZodError') return res.status(400).json({ error: err.issues.map((i: any) => i.message).join(', ') });
+    if (err?.code === 'P2002') return res.status(409).json({ error: UNIT_ID_TAKEN });
     res.status(500).json({ error: 'An unexpected error occurred' });
   }
 }
@@ -232,6 +278,7 @@ export async function getRenewablePools(req: Request, res: Response) {
     const where: any = { ...getOrgFilter(req) };
     if (resource_type) where.resource_type = resource_type as string;
     if (department) where.department = department as string;
+    if (req.query.ward_id) where.ward_id = Number(req.query.ward_id);
     if (status) where.status = status as string;
 
     const pools = await prisma.renewableResourcePool.findMany({
@@ -259,6 +306,8 @@ export async function getRenewablePools(req: Request, res: Response) {
         pool_name: p.pool_name,
         resource_type: p.resource_type,
         department: p.department,
+        ward_id: p.ward_id,
+        ward: p.ward,
         location: p.location,
         total_capacity: capacity,
         unit_count: totalUnits,
@@ -269,6 +318,7 @@ export async function getRenewablePools(req: Request, res: Response) {
         utilization_rate: parseFloat(utilization_rate.toFixed(2)),
         status: p.status,
         weekly_template: p.weekly_template || {},
+        unit_fields: p.unit_fields ?? [],
         reservations: p.reservations || [],
         metadata: p.metadata
       };
@@ -293,23 +343,37 @@ export async function addUnitsToPool(req: Request, res: Response) {
 
     const previous_capacity = pool.total_capacity;
 
-    const unitsData = units.map(u => ({
-      pool_id: pool.id,
-      unit_id: u.unit_id,
-      status: u.status || "AVAILABLE",
-      variant: u.variant || "STANDARD",
-      attributes: u.attributes || {},
-    }));
-
-    await prisma.resourceUnit.createMany({
-      data: unitsData
+    const definitions = readUnitFields(pool.unit_fields);
+    const fieldErrors: string[] = [];
+    const unitsData = units.map(u => {
+      const { values, errors } = mergeUnitFieldValues(definitions, {}, u.fields);
+      errors.forEach(error => fieldErrors.push(`${u.unit_id}: ${error}`));
+      return {
+        pool_id: pool.id,
+        unit_id: u.unit_id,
+        status: u.status || "AVAILABLE",
+        variant: u.variant || "STANDARD",
+        attributes: u.attributes || {},
+        fields: values as any,
+      };
     });
+    if (fieldErrors.length) return res.status(400).json({ error: fieldErrors.join('; ') });
 
     const new_total_capacity = previous_capacity + units.length;
 
-    const updatedPool = await prisma.renewableResourcePool.update({
-      where: { id: pool.id },
-      data: { total_capacity: new_total_capacity }
+    const updatedPool = await prisma.$transaction(async tx => {
+      await tx.resourceUnit.createMany({ data: unitsData });
+      const updated = await tx.renewableResourcePool.update({
+        where: { id: pool.id },
+        data: { total_capacity: new_total_capacity }
+      });
+      await recordResourceEvents(tx, req, [
+        ...unitsData.map(u => ({ organization_id: pool.organization_id, pool_id: pool.pool_id, unit_id: u.unit_id, event_type: 'UNIT_CREATED' as const,
+          details: { source: 'units_added', ...unitSnapshot(u) } })),
+        { organization_id: pool.organization_id, pool_id: pool.pool_id, event_type: 'POOL_CAPACITY_CHANGED',
+          changes: { total_capacity: { from: previous_capacity, to: new_total_capacity } }, details: { units_added: unitsData.map(u => u.unit_id) } },
+      ]);
+      return updated;
     });
 
     // Recalculate stats
@@ -334,6 +398,77 @@ export async function addUnitsToPool(req: Request, res: Response) {
       units_added: unitsData,
       sync_triggered: true,
       metadata: updatedPool.metadata
+    });
+    markPlanningDirty(pool.organization_id);
+  } catch (err: any) {
+    if (err.name === 'ZodError') return res.status(400).json({ error: err.issues.map((i: any) => i.message).join(', ') });
+    if (err?.code === 'P2002') return res.status(409).json({ error: UNIT_ID_TAKEN });
+    res.status(500).json({ error: 'An unexpected error occurred' });
+  }
+}
+
+export async function updateRenewablePool(req: Request, res: Response) {
+  try {
+    const pool_id = req.params.pool_id as string;
+    const data = updateRenewablePoolSchema.parse(req.body);
+    const existing = await prisma.renewableResourcePool.findUnique({ where: { pool_id } });
+    const org = getOrgFilter(req);
+    if (!existing || (org.organization_id !== undefined && org.organization_id !== existing.organization_id)) {
+      return res.status(404).json({ error: 'Pool not found' });
+    }
+    const updateData: Record<string, unknown> = {};
+    if (data.pool_name !== undefined) updateData.pool_name = data.pool_name;
+    if (data.department !== undefined) updateData.department = data.department;
+    if (data.location !== undefined) updateData.location = data.location;
+    if (data.status !== undefined) updateData.status = data.status;
+    if (data.ward_id !== undefined) {
+      const wardError = await checkWardInOrganization(data.ward_id, existing.organization_id);
+      if (wardError) return res.status(400).json({ error: wardError });
+      updateData.ward_id = data.ward_id;
+      updateData.ward = await resolveWardName(data.ward_id);
+    }
+    let unitUpdates: Array<{ id: number; unit_id: string; before: unknown; fields: any }> = [];
+    if (data.unit_fields !== undefined) {
+      const definitions = readUnitFields(data.unit_fields);
+      const units = await prisma.resourceUnit.findMany({ where: { pool_id: existing.id }, select: { id: true, unit_id: true, fields: true } });
+      const conflicts: string[] = [];
+      unitUpdates = units.map(unit => {
+        const remapped = remapUnitFieldValues(definitions, unit.fields);
+        remapped.conflicts.forEach(key => conflicts.push(`${unit.unit_id}.${key} = ${JSON.stringify((unit.fields as any)?.[key])}`));
+        return { id: unit.id, unit_id: unit.unit_id, before: unit.fields, fields: remapped.values };
+      });
+      if (conflicts.length) {
+        return res.status(409).json({
+          error: `Existing unit values don't fit the new unit_fields: ${conflicts.slice(0, 10).join(', ')}${conflicts.length > 10 ? ` (+${conflicts.length - 10} more)` : ''}. Clear or change them first (PATCH /api/resources/units/{unit_id}).`,
+        });
+      }
+      updateData.unit_fields = data.unit_fields;
+    }
+    const pool = await prisma.$transaction(async tx => {
+      for (const unit of unitUpdates) await tx.resourceUnit.update({ where: { id: unit.id }, data: { fields: unit.fields } });
+      const updated = await tx.renewableResourcePool.update({ where: { id: existing.id }, data: updateData });
+      await recordResourceEvents(tx, req, [
+        { organization_id: existing.organization_id, pool_id: existing.pool_id, event_type: 'POOL_UPDATED',
+          changes: diffValues(existing as any, updated as any, Object.keys(updateData)) },
+        ...unitUpdates.map(unit => ({ organization_id: existing.organization_id, pool_id: existing.pool_id, unit_id: unit.unit_id,
+          event_type: 'UNIT_FIELDS_REMAPPED' as const, changes: diffValues({ fields: unit.before ?? {} }, { fields: unit.fields }, ['fields']) })),
+      ]);
+      return updated;
+    });
+    res.json({
+      pool_type: 'renewable_resource_pool',
+      pool_id: pool.pool_id,
+      pool_name: pool.pool_name,
+      resource_type: pool.resource_type,
+      department: pool.department,
+      ward_id: pool.ward_id,
+      ward: pool.ward,
+      location: pool.location,
+      total_capacity: pool.total_capacity,
+      status: pool.status,
+      weekly_template: pool.weekly_template || {},
+      unit_fields: pool.unit_fields ?? [],
+      metadata: pool.metadata,
     });
     markPlanningDirty(pool.organization_id);
   } catch (err: any) {
@@ -373,6 +508,8 @@ export async function getRenewablePoolById(req: Request, res: Response) {
       pool_name: pool.pool_name,
       resource_type: pool.resource_type,
       department: pool.department,
+      ward_id: pool.ward_id,
+      ward: pool.ward,
       location: pool.location,
       total_capacity: capacity,
       unit_count: pool.units.length,
@@ -383,6 +520,7 @@ export async function getRenewablePoolById(req: Request, res: Response) {
       status: pool.status,
       resources: pool.units.map(u => u.unit_id),
       weekly_template: pool.weekly_template || {},
+      unit_fields: pool.unit_fields ?? [],
       reservations: pool.reservations || [],
       health: {
         maintenance_status: stats.MAINTENANCE > 0 ? "ATTENTION" : "OPTIMAL",
@@ -458,10 +596,15 @@ export async function updatePoolCapacity(req: Request, res: Response) {
           status: 'AVAILABLE',
           variant: defaultVariant,
           attributes: defaultAttrs,
+          fields: defaultUnitFieldValues(readUnitFields(pool.unit_fields)) as any,
         };
       });
 
-      await prisma.resourceUnit.createMany({ data: newUnits });
+      await prisma.$transaction(async tx => {
+        await tx.resourceUnit.createMany({ data: newUnits });
+        await recordResourceEvents(tx, req, newUnits.map(u => ({ organization_id: pool.organization_id, pool_id: pool.pool_id, unit_id: u.unit_id,
+          event_type: 'UNIT_CREATED' as const, details: { source: 'capacity_increase', ...unitSnapshot(u) }, reason: reason ?? null })));
+      });
     } else if (delta < 0) {
       const toRemove = -delta;
       const removable = pool.units
@@ -476,12 +619,17 @@ export async function updatePoolCapacity(req: Request, res: Response) {
 
       const removing = removable.slice(0, toRemove);
       units_removed = removing.map((u) => u.unit_id);
-      await prisma.resourceUnit.deleteMany({
-        where: { id: { in: removing.map((u) => u.id) } },
+      await prisma.$transaction(async tx => {
+        await tx.resourceUnit.deleteMany({
+          where: { id: { in: removing.map((u) => u.id) } },
+        });
+        await recordResourceEvents(tx, req, removing.map(u => ({ organization_id: pool.organization_id, pool_id: pool.pool_id, unit_id: u.unit_id,
+          event_type: 'UNIT_REMOVED' as const, details: { source: 'capacity_decrease', ...unitSnapshot(u) }, reason: reason ?? null })));
       });
     }
 
-    const updatedPool = await prisma.renewableResourcePool.update({
+    const updatedPool = await prisma.$transaction(async tx => {
+    const updated = await tx.renewableResourcePool.update({
       where: { id: pool.id },
       data: {
         total_capacity: total_capacity,
@@ -492,6 +640,13 @@ export async function updatePoolCapacity(req: Request, res: Response) {
           capacityEffectiveFrom: effective_from,
         },
       },
+    });
+    await recordResourceEvents(tx, req, previous_capacity === total_capacity ? [] : [{
+      organization_id: pool.organization_id, pool_id: pool.pool_id, event_type: 'POOL_CAPACITY_CHANGED',
+      changes: { total_capacity: { from: previous_capacity, to: total_capacity } },
+      details: { units_added, units_removed, effective_from: effective_from ?? null }, reason: reason ?? null,
+    }]);
+    return updated;
     });
 
     const byStatus = await prisma.resourceUnit.groupBy({
@@ -595,9 +750,19 @@ export async function updateUnit(req: Request, res: Response) {
 
     if (!unit) return res.status(404).json({ error: 'Unit not found' });
 
-    const updatedUnit = await prisma.resourceUnit.update({
+    let fields: any;
+    if (validatedData.fields !== undefined) {
+      const unitPool = await prisma.renewableResourcePool.findUnique({ where: { id: unit.pool_id }, select: { unit_fields: true } });
+      const merged = mergeUnitFieldValues(readUnitFields(unitPool?.unit_fields), unit.fields, validatedData.fields);
+      if (merged.errors.length) return res.status(400).json({ error: merged.errors.join('; ') });
+      fields = merged.values;
+    }
+
+    const updatedUnit = await prisma.$transaction(async tx => {
+    const updated = await tx.resourceUnit.update({
       where: { id: unit.id },
       data: {
+        fields,
         variant: validatedData.variant,
         attributes: validatedData.attributes,
         status: validatedData.status,
@@ -610,6 +775,16 @@ export async function updateUnit(req: Request, res: Response) {
         assigned_to: validatedData.status === 'MAINTENANCE' ? null : undefined,
       },
       include: { reservations: { where: { status: 'ACTIVE' } } },
+    });
+    const unitPoolRow = await tx.renewableResourcePool.findUnique({ where: { id: unit.pool_id }, select: { organization_id: true, pool_id: true } });
+    if (unitPoolRow) {
+      await recordResourceEvents(tx, req, [{
+        organization_id: unitPoolRow.organization_id, pool_id: unitPoolRow.pool_id, unit_id: unit.unit_id, event_type: 'UNIT_UPDATED',
+        changes: diffValues(unit as any, updated as any, ['status', 'status_till', 'variant', 'attributes', 'fields', 'block_bookings', 'assigned_to']),
+        reason: validatedData.reason ?? null,
+      }]);
+    }
+    return updated;
     });
 
     const pool = await prisma.renewableResourcePool.findUnique({ where: { id: updatedUnit.pool_id } });
@@ -638,9 +813,11 @@ export async function updateWeeklyTemplate(req: Request, res: Response) {
     });
     if (!pool) return res.status(404).json({ error: 'Pool not found' });
 
-    const updatedPool = await prisma.renewableResourcePool.update({
-      where: { id: pool.id },
-      data: { weekly_template }
+    const updatedPool = await prisma.$transaction(async tx => {
+      const updated = await tx.renewableResourcePool.update({ where: { id: pool.id }, data: { weekly_template } });
+      await recordResourceEvents(tx, req, [{ organization_id: pool.organization_id, pool_id: pool.pool_id, event_type: 'POOL_HOURS_UPDATED' as const,
+        changes: diffValues(pool as any, updated as any, ['weekly_template']) }].filter(e => Object.keys(e.changes).length));
+      return updated;
     });
 
     res.json({
@@ -659,15 +836,19 @@ export async function updateWeeklyTemplate(req: Request, res: Response) {
 
 // ── Unit reservations ─────────────────────────────────────────────────────────
 
+const reservationDetails = (r: { reservation_id: string; from_datetime: string; to_datetime: string; reason: string | null; reference_id: string | null; status: string }) =>
+  ({ reservation_id: r.reservation_id, from_datetime: r.from_datetime, to_datetime: r.to_datetime, reason: r.reason, reference_id: r.reference_id, status: r.status });
+
 export async function createUnitReservation(req: Request, res: Response) {
   try {
     const unit_id = req.params.unit_id as string;
     const data = unitReservationSchema.parse(req.body);
 
-    const unit = await prisma.resourceUnit.findUnique({ where: { unit_id } });
+    const unit = await prisma.resourceUnit.findUnique({ where: { unit_id }, include: { pool: { select: { organization_id: true, pool_id: true } } } });
     if (!unit) return res.status(404).json({ error: 'Unit not found' });
 
-    const reservation = await prisma.resourceUnitReservation.create({
+    const reservation = await prisma.$transaction(async tx => {
+    const reservation = await tx.resourceUnitReservation.create({
       data: {
         reservation_id: randomUUID(),
         unit_id: unit.id,
@@ -677,6 +858,10 @@ export async function createUnitReservation(req: Request, res: Response) {
         reference_id: data.reference_id,
         status: 'ACTIVE',
       },
+    });
+    await recordResourceEvents(tx, req, [{ organization_id: unit.pool.organization_id, pool_id: unit.pool.pool_id, unit_id: unit.unit_id,
+      event_type: 'UNIT_RESERVATION_CREATED', details: reservationDetails(reservation), reason: reservation.reason }]);
+    return reservation;
     });
 
     res.status(201).json({ success: true, data: reservation });
@@ -721,12 +906,14 @@ export async function updateUnitReservation(req: Request, res: Response) {
     const reservation_id = req.params.reservation_id as string;
     const data = unitReservationSchema.partial().extend({ status: z.enum(['ACTIVE','CANCELLED']).optional() }).parse(req.body);
 
-    const existing = await prisma.resourceUnitReservation.findUnique({ where: { reservation_id } });
+    const existing = await prisma.resourceUnitReservation.findUnique({ where: { reservation_id }, include: { unit: { include: { pool: { select: { organization_id: true, pool_id: true } } } } } });
     if (!existing) return res.status(404).json({ error: 'Reservation not found' });
 
-    const updated = await prisma.resourceUnitReservation.update({
-      where: { reservation_id },
-      data,
+    const updated = await prisma.$transaction(async tx => {
+      const row = await tx.resourceUnitReservation.update({ where: { reservation_id }, data });
+      await recordResourceEvents(tx, req, [{ organization_id: existing.unit.pool.organization_id, pool_id: existing.unit.pool.pool_id, unit_id: existing.unit.unit_id,
+        event_type: 'UNIT_RESERVATION_UPDATED', changes: diffValues(existing as any, row as any, Object.keys(data)), details: { reservation_id } }]);
+      return row;
     });
 
     res.json({ success: true, data: updated });
@@ -740,10 +927,14 @@ export async function updateUnitReservation(req: Request, res: Response) {
 export async function deleteUnitReservation(req: Request, res: Response) {
   try {
     const reservation_id = req.params.reservation_id as string;
-    const existing = await prisma.resourceUnitReservation.findUnique({ where: { reservation_id } });
+    const existing = await prisma.resourceUnitReservation.findUnique({ where: { reservation_id }, include: { unit: { include: { pool: { select: { organization_id: true, pool_id: true } } } } } });
     if (!existing) return res.status(404).json({ error: 'Reservation not found' });
 
-    await prisma.resourceUnitReservation.delete({ where: { reservation_id } });
+    await prisma.$transaction(async tx => {
+      await tx.resourceUnitReservation.delete({ where: { reservation_id } });
+      await recordResourceEvents(tx, req, [{ organization_id: existing.unit.pool.organization_id, pool_id: existing.unit.pool.pool_id, unit_id: existing.unit.unit_id,
+        event_type: 'UNIT_RESERVATION_DELETED', details: reservationDetails(existing) }]);
+    });
     res.json({ success: true, message: 'Reservation deleted' });
     markPlanningDirty((req as any).user.organization_id);
   } catch (err: any) {
@@ -781,9 +972,12 @@ export async function createReservation(req: Request, res: Response) {
     const newReservation = { id: randomUUID(), ...data };
 
     const existing = (pool.reservations as any[]) || [];
-    const updated = await prisma.renewableResourcePool.update({
-      where: { id: pool.id },
-      data: { reservations: [...existing, newReservation] },
+    const updated = await prisma.$transaction(async tx => {
+      const row = await tx.renewableResourcePool.update({ where: { id: pool.id }, data: { reservations: [...existing, newReservation] } });
+      const unit = await tx.resourceUnit.findFirst({ where: { pool_id: pool.id, unit_id: data.resource_id }, select: { unit_id: true } });
+      await recordResourceEvents(tx, req, [{ organization_id: pool.organization_id, pool_id: pool.pool_id, unit_id: unit?.unit_id ?? null,
+        event_type: 'POOL_RESERVATION_CREATED', details: newReservation }]);
+      return row;
     });
 
     res.status(201).json({ success: true, reservation: newReservation, reservations: updated.reservations, message: 'Reservation created successfully' });
@@ -806,14 +1000,99 @@ export async function deleteReservation(req: Request, res: Response) {
       return res.status(404).json({ error: 'Reservation not found' });
     }
 
-    const updated = await prisma.renewableResourcePool.update({
-      where: { id: pool.id },
-      data: { reservations: existing.filter(r => r.id !== reservation_id) },
+    const removed = existing.find(r => r.id === reservation_id) as any;
+    const updated = await prisma.$transaction(async tx => {
+      const row = await tx.renewableResourcePool.update({ where: { id: pool.id }, data: { reservations: existing.filter(r => r.id !== reservation_id) } });
+      const unit = removed?.resource_id
+        ? await tx.resourceUnit.findFirst({ where: { pool_id: pool.id, unit_id: String(removed.resource_id) }, select: { unit_id: true } })
+        : null;
+      await recordResourceEvents(tx, req, [{ organization_id: pool.organization_id, pool_id: pool.pool_id, unit_id: unit?.unit_id ?? null,
+        event_type: 'POOL_RESERVATION_DELETED', details: removed ?? { id: reservation_id } }]);
+      return row;
     });
 
     res.json({ success: true, reservations: updated.reservations, message: 'Reservation deleted successfully' });
     markPlanningDirty(pool.organization_id);
   } catch (err: any) {
     res.status(500).json({ error: 'An unexpected error occurred' });
+  }
+}
+
+// ── Change events ─────────────────────────────────────────────────────────────
+
+const eventQuerySchema = z.object({
+  from: z.string().optional(),
+  to: z.string().optional(),
+  event_type: z.string().optional(), // one or comma-separated
+  unit_id: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
+  orgId: z.any().optional(),
+}).strict();
+
+async function listResourceEvents(req: Request, res: Response, scope: { organization_id: number; pool_id?: string; unit_id?: string }) {
+  const query = eventQuerySchema.parse(req.query);
+  const types = query.event_type ? query.event_type.split(',').map(t => t.trim()).filter(Boolean) : [];
+  const unknown = types.filter(t => !(RESOURCE_EVENT_TYPES as readonly string[]).includes(t));
+  if (unknown.length) throw new EventQueryError(`Unknown event_type: ${unknown.join(', ')} (known: ${RESOURCE_EVENT_TYPES.join(', ')})`);
+  const occurred_at = eventRange(query.from, query.to);
+  const where: Prisma.ResourceEventWhereInput = {
+    organization_id: scope.organization_id,
+    ...(scope.pool_id ? { pool_id: scope.pool_id } : {}),
+    ...(scope.unit_id ? { unit_id: scope.unit_id } : query.unit_id ? { unit_id: query.unit_id } : {}),
+    ...(types.length ? { event_type: { in: types } } : {}),
+    ...(Object.keys(occurred_at).length ? { occurred_at } : {}),
+  };
+  const [events, total] = await Promise.all([
+    prisma.resourceEvent.findMany({ where, orderBy: [{ occurred_at: 'desc' }, { id: 'asc' }], skip: (query.page - 1) * query.limit, take: query.limit }),
+    prisma.resourceEvent.count({ where }),
+  ]);
+  res.json({
+    success: true,
+    data: events,
+    pagination: { total, page: query.page, limit: query.limit, totalPages: Math.ceil(total / query.limit) },
+    range: { from: occurred_at.gte?.toISOString() ?? null, to: (occurred_at.lt ?? occurred_at.lte)?.toISOString() ?? null, to_exclusive: Boolean(occurred_at.lt) },
+  });
+}
+
+function handleEventQueryError(err: any, res: Response) {
+  if (err instanceof EventQueryError) return res.status(400).json({ error: err.message });
+  if (err?.name === 'ZodError') return res.status(400).json({ error: err.issues.map((i: any) => `${i.path.join('.') || 'query'}: ${i.message}`).join(', ') });
+  return res.status(500).json({ error: 'An unexpected error occurred' });
+}
+
+/** GET /api/resources/units/:unit_id/events — change history of one unit (kept after the unit is removed). */
+export async function getUnitEvents(req: Request, res: Response) {
+  try {
+    const unit_id = req.params.unit_id as string;
+    const org = getOrgFilter(req);
+    const unit = await prisma.resourceUnit.findUnique({ where: { unit_id }, include: { pool: { select: { organization_id: true } } } });
+    let organization_id = unit?.pool.organization_id;
+    if (organization_id === undefined) {
+      // A removed unit still has its history.
+      const last = await prisma.resourceEvent.findFirst({ where: { unit_id, ...(org.organization_id !== undefined ? { organization_id: org.organization_id } : {}) }, select: { organization_id: true } });
+      organization_id = last?.organization_id;
+    }
+    if (organization_id === undefined || (org.organization_id !== undefined && org.organization_id !== organization_id)) {
+      return res.status(404).json({ error: 'Unit not found' });
+    }
+    await listResourceEvents(req, res, { organization_id, unit_id });
+  } catch (err: any) {
+    handleEventQueryError(err, res);
+  }
+}
+
+/** GET /api/resources/pools/:pool_id/events — pool-level and unit events of one pool. */
+export async function getPoolEvents(req: Request, res: Response) {
+  try {
+    const pool_id = req.params.pool_id as string;
+    const org = getOrgFilter(req);
+    const pool = await prisma.renewableResourcePool.findUnique({ where: { pool_id }, select: { organization_id: true } });
+    if (!pool || (org.organization_id !== undefined && org.organization_id !== pool.organization_id)) {
+      return res.status(404).json({ error: 'Pool not found' });
+    }
+    await listResourceEvents(req, res, { organization_id: pool.organization_id, pool_id });
+  } catch (err: any) {
+    handleEventQueryError(err, res);
   }
 }

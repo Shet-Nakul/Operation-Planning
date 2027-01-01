@@ -10,7 +10,8 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Same host folder as the root docker-compose.yml (Operation-Planning/postgres-data).
+      - ../postgres-data:/var/lib/postgresql/data
   api:
     build: .
     restart: always
@@ -20,11 +21,9 @@ services:
       PORT: 3000
       JWT_SECRET: super_secret_access_token_key
       JWT_REFRESH_SECRET: super_secret_refresh_token_key
-      JWT_ACCESS_EXPIRATION: "15m"
+      JWT_ACCESS_EXPIRATION: "1d"
       JWT_REFRESH_EXPIRATION: "7d"
     ports:
       - "3000:3000"
     depends_on:
       - postgres
-volumes:
-  postgres_data:

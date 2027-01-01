@@ -10,6 +10,8 @@ router.use(authenticateJWT);
 router.post('/pools', renewableResourcesController.createRenewablePool);
 router.get('/pools', renewableResourcesController.getRenewablePools);
 router.get('/pools/:pool_id', renewableResourcesController.getRenewablePoolById);
+router.put('/pools/:pool_id', renewableResourcesController.updateRenewablePool);
+router.get('/pools/:pool_id/events', renewableResourcesController.getPoolEvents);
 router.put('/pools/:pool_id/capacity', renewableResourcesController.updatePoolCapacity);
 router.put('/pools/:pool_id/weekly_template', renewableResourcesController.updateWeeklyTemplate);
 router.get('/pools/:pool_id/reservations', renewableResourcesController.getReservations);
@@ -18,6 +20,7 @@ router.delete('/pools/:pool_id/reservations/:reservation_id', renewableResources
 router.get('/pools/:pool_id/health', renewableResourcesController.getPoolHealth);
 router.post('/pools/:pool_id/units', renewableResourcesController.addUnitsToPool);
 router.patch('/units/:unit_id', renewableResourcesController.updateUnit);
+router.get('/units/:unit_id/events', renewableResourcesController.getUnitEvents);
 
 // Unit-level reservations
 router.post('/units/:unit_id/reservations', renewableResourcesController.createUnitReservation);

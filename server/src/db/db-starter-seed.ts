@@ -1,56 +1,66 @@
+/**
+ * Starter seed: login roles, the Super Admin and the base organization from seed-data.ts
+ * ("Riverside Medical Center", 400 staff, 5 wards, 23 staff pools, 5 bed pools).
+ *
+ *   npm run seed                 seed an empty database (does nothing if any organization exists)
+ *   npm run seed -- --reset      delete the seed organization and create it again; other
+ *                                organizations are left alone
+ *   (in Docker: node dist/db/db-starter-seed.js [--reset]; the entrypoint runs it on every start)
+ */
 import { PrismaClient } from '@prisma/client';
-import { seedRoles } from './db-starter-seed/roles';
-import { seedOrganization } from './db-starter-seed/organization';
-import { seedUsers } from './db-starter-seed/users';
-import { seedGlobalSettings } from './db-starter-seed/global-settings';
-import { seedStaffTags } from './db-starter-seed/staff-tags';
-import { seedSpecializations } from './db-starter-seed/specializations';
-import { seedDepartments } from './db-starter-seed/departments';
-import { seedSkills } from './db-starter-seed/skills';
-import { seedResourceTypes } from './db-starter-seed/resource-types';
-import { seedShifts } from './db-starter-seed/shifts';
-import { seedForbiddenPatterns } from './db-starter-seed/forbidden-patterns';
-import { seedContracts } from './db-starter-seed/contracts';
-import { seedStaff } from './db-starter-seed/staff';
-import { seedResourcePools } from './db-starter-seed/resource-pools';
-import { seedPoolDemandConfigs } from './db-starter-seed/pool-demand-configs';
-import { seedRenewableResourcePools } from './db-starter-seed/renewable-resource-pools';
-import { seedResourceUnits } from './db-starter-seed/resource-units';
-import { seedOperationTypes } from './db-starter-seed/operation-types';
-import { seedPhaseResources } from './db-starter-seed/phase-resources';
-import { seedRosteringSnapshot } from './db-starter-seed/rostering-snapshot';
-import { seedSurgeries } from './db-starter-seed/surgeries';
-import { seedSurgeryPlanResults } from './db-starter-seed/surgery-plan-results';
-import { seedSerialSequences } from './db-starter-seed/serial-sequences';
+import bcrypt from 'bcrypt';
+import { createSeedOrganization, deleteSeedOrganization, SEED_ORG_NAME } from './seed-data';
 
 const prisma = new PrismaClient();
 
+const ROLES = [
+  { name: 'ADMIN', description: 'Administrator' },
+  { name: 'USER', description: 'Standard User' },
+  { name: 'SUPERADMIN', description: 'Super Admin User' },
+];
+
+async function ensureRoles(): Promise<void> {
+  for (const role of ROLES) {
+    await prisma.role.upsert({ where: { name: role.name }, update: {}, create: role });
+  }
+}
+
+async function ensureSuperAdmin(): Promise<void> {
+  const superAdminRole = await prisma.role.findUniqueOrThrow({ where: { name: 'SUPERADMIN' } });
+  const superAdminEmail = process.env.SUPER_ADMIN_EMAIL || 'superadmin@karmarker.com';
+  await prisma.user.upsert({
+    where: { email: superAdminEmail },
+    update: {},
+    create: {
+      role_id: superAdminRole.id,
+      first_name: 'Super',
+      last_name: 'Admin',
+      email: superAdminEmail,
+      password_hash: await bcrypt.hash(process.env.SUPER_ADMIN_PASSWORD || 'Karmarker@2026', 10),
+    },
+  });
+}
+
 export async function main(): Promise<void> {
+  const reset = process.argv.includes('--reset');
   try {
-    await seedRoles(prisma);
-    await seedOrganization(prisma);
-    await seedUsers(prisma);
-    await seedGlobalSettings(prisma);
-    await seedStaffTags(prisma);
-    await seedSpecializations(prisma);
-    await seedDepartments(prisma);
-    await seedSkills(prisma);
-    await seedResourceTypes(prisma);
-    await seedShifts(prisma);
-    await seedForbiddenPatterns(prisma);
-    await seedContracts(prisma);
-    await seedStaff(prisma);
-    await seedResourcePools(prisma);
-    await seedPoolDemandConfigs(prisma);
-    await seedRenewableResourcePools(prisma);
-    await seedResourceUnits(prisma);
-    await seedOperationTypes(prisma);
-    await seedPhaseResources(prisma);
-    await seedRosteringSnapshot(prisma);
-    await seedSurgeries(prisma);
-    await seedSurgeryPlanResults(prisma);
-    await seedSerialSequences(prisma);
-    console.log('db-starter-seed: current database snapshot upserted');
+    if (reset) {
+      console.log(`db-starter-seed: --reset, rebuilding "${SEED_ORG_NAME}"...`);
+      await deleteSeedOrganization(prisma);
+    } else {
+      // Seed only a fresh database (new/empty volume). If the mounted volume already holds
+      // data, leave it exactly as it is, so deleted rows don't reappear on every restart.
+      const existingOrgs = await prisma.organization.count();
+      if (existingOrgs > 0) {
+        console.log(`db-starter-seed: database already has data (${existingOrgs} organization(s)); skipping seed`);
+        return;
+      }
+      console.log('db-starter-seed: empty database detected; seeding...');
+    }
+    await ensureRoles();
+    await ensureSuperAdmin();
+    await createSeedOrganization(prisma);
+    console.log('db-starter-seed: done; Super Admin ensured');
   } catch (error) {
     console.error(error);
     process.exitCode = 1;

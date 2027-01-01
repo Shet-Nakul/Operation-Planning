@@ -121,69 +121,55 @@ const shiftRequestExample = {
   },
 };
 
-/** SWAP: submitted, waiting for the supervisor (stage SUPERVISOR). */
+/** SWAP: sent to the colleague, waiting for them to accept (stage COLLEAGUE). */
 const swapRequestExample = {
   ...staffRequestExample,
   id: '8f2c4d17-6b3a-4e90-b5d1-2a7e9c0f6b38',
   request_category: 'SHIFT',
   leave_type_key: null,
   leave_type_name: null,
-  shift: 'D',
-  start_date: '2027-01-15',
-  end_date: '2027-01-15',
-  reason: 'Appointment during the day',
+  shift: 'E',
+  start_date: '2027-02-16',
+  end_date: '2027-02-16',
+  reason: 'Appointment in the morning',
   metadata: {
     pool_id: null,
     requested_by: 11,
     swap: true,
-    stage: 'SUPERVISOR',
+    stage: 'COLLEAGUE',
     target_staff_id: 42,
-    target_staff_code: 'STAFF-NB-0002',
-    target_colleague_name: 'Nurse Ben Okafor',
+    target_staff_code: 'STAFF-0312',
+    target_colleague_name: 'Ashley Martinez',
     target_user_ids: [31],
-    supervisor_user_ids: [24],
-    admin_user_ids: [1],
-    own_shift: 'D',
-    preferred_shift: 'N',
+    own_shift: 'E',
+    preferred_shift: 'L',
   },
 };
 
-/** SWAP: supervisor approved, waiting for a hospital admin (still PENDING, stage ADMIN). */
-const swapAtAdminExample = {
+/** SWAP: accepted by the colleague, so approved and swapped in the roster. */
+const swapApprovedExample = {
   ...swapRequestExample,
-  updated_by: 24,
+  status: 'APPROVED',
+  updated_by: 31,
   metadata: {
     ...swapRequestExample.metadata,
-    stage: 'ADMIN',
-    updated_by: 24,
-    supervisor_decision: { by: 24, status: 'APPROVED', at: '2026-12-26T09:30:00.000Z' },
+    updated_by: 31,
+    reviewed_at: '2027-01-02T10:00:00.000Z',
+    colleague_decision: { by: 31, status: 'APPROVED', at: '2027-01-02T10:00:00.000Z' },
+    roster_swap: { applied_dates: ['2027-02-16'], not_rostered_dates: [], at: '2027-01-02T10:00:00.000Z' },
   },
 };
 
-/** SWAP: final approval by a hospital admin. */
-const swapApprovedExample = {
-  ...swapAtAdminExample,
-  status: 'APPROVED',
-  updated_by: 1,
-  metadata: {
-    ...swapAtAdminExample.metadata,
-    updated_by: 1,
-    reviewed_at: '2026-12-27T10:00:00.000Z',
-    admin_decision: { by: 1, status: 'APPROVED', at: '2026-12-27T10:00:00.000Z' },
-    roster_swap: { applied_dates: ['2027-01-15'], not_rostered_dates: [], at: '2026-12-27T10:00:00.000Z' },
-  },
-};
-
-/** SWAP: declined by the supervisor. */
+/** SWAP: declined by the colleague. */
 const swapRejectedExample = {
   ...swapRequestExample,
   status: 'REJECTED',
-  updated_by: 24,
+  updated_by: 31,
   metadata: {
     ...swapRequestExample.metadata,
-    updated_by: 24,
-    reviewed_at: '2026-12-26T09:30:00.000Z',
-    supervisor_decision: { by: 24, status: 'REJECTED', at: '2026-12-26T09:30:00.000Z' },
+    updated_by: 31,
+    reviewed_at: '2027-01-02T10:00:00.000Z',
+    colleague_decision: { by: 31, status: 'REJECTED', at: '2027-01-02T10:00:00.000Z' },
   },
 };
 
@@ -192,7 +178,7 @@ export const staffRequestsTag: OpenAPIV3.TagObject = {
   name: 'StaffRequests',
   description:
     'Staff ask for **leave**, a **preferred shift**, or a **shift swap**. Leave is approved or rejected by the supervisor; ' +
-    'a preferred shift is **approved automatically** when it passes every check; a swap needs the supervisor and then an admin. ' +
+    'a preferred shift is **approved automatically** when it passes every check; a swap is accepted or declined by the colleague it is sent to. ' +
     'Approved requests are sent to the rostering solver for the next roster.\n\n' +
     '| I want to… | Call | Body / query |\n' +
     '|---|---|---|\n' +
@@ -202,10 +188,10 @@ export const staffRequestsTag: OpenAPIV3.TagObject = {
     '| Find who could swap with me (before requesting) | `POST /api/staff-requests/swap-feasibility` | `{ staff_id, date, shift }`: the solver lists colleagues and the rules each swap would break |\n' +
     '| Swap a shift with a colleague | `POST /api/staff-requests` | `request_category: "SHIFT"`, `shift` = my shift alias + `swap: { target_staff_id, preferred_shift }` (example *shiftSwap*) |\n' +
     '| See my own requests | `GET /api/staff-requests?staffId=<my staff id>` | add `&status=PENDING` for only open ones |\n' +
-    '| See what I have to review (supervisor/admin) | `GET /api/staff-requests?status=PENDING` | rows with `can_review: true` are yours to decide |\n' +
+    '| See what I have to decide (supervisor: leave; colleague: swaps sent to me) | `GET /api/staff-requests?status=PENDING` | rows with `can_review: true` are yours to decide |\n' +
     '| See whose requests I supervise | `GET /api/staff-requests/team` | |\n' +
     '| Open one request | `GET /api/staff-requests/{id}` | |\n' +
-    '| Approve or reject leave / a swap | `PUT /api/staff-requests/{id}` | exactly `{ "status": "APPROVED" }` or `{ "status": "REJECTED" }` |\n' +
+    '| Approve or reject leave, or accept / decline a swap sent to me | `PUT /api/staff-requests/{id}` | exactly `{ "status": "APPROVED" }` or `{ "status": "REJECTED" }` |\n' +
     '| See how many preferred shifts I have left | `GET /api/staff/{id}` | `availableEntitlements`, e.g. `yearlyEntitledPreferredShifts` |\n' +
     '| Withdraw my pending request | `DELETE /api/staff-requests/{id}` | PENDING only (a preferred shift is never pending) |\n\n' +
     '**Shift values are not fixed.** `shift` and `swap.preferred_shift` must be the `alias` of an ACTIVE shift in the ' +
@@ -223,10 +209,15 @@ export const staffRequestsTag: OpenAPIV3.TagObject = {
     '`metadata.auto_approved: true`) and the days are deducted in the same transaction. Like any decided request it can\'t be ' +
     'reviewed again or withdrawn.\n' +
     '- The approved shift is then sent to the solver for every date in the range, in the given pool if `pool_id` is set.\n\n' +
-    '**Shift swap**: the supervisor approves first, then a hospital admin gives final approval, which **swaps the two staff ' +
-    'directly in the stored roster** (no rostering re-run): on each swap date they exchange pool and shift. The roster must still ' +
-    'show the requester on `shift` and the colleague on `preferred_shift` (409 otherwise). Dates in a month with no roster yet ' +
-    'are applied when that month is rostered. Swaps don\'t use any entitlement.',
+    '**Shift swap**:\n\n' +
+    '1. Check who could swap: `POST /api/staff-requests/swap-feasibility`.\n' +
+    '2. Pick a candidate and send the swap to them: `POST /api/staff-requests` with `swap`. It must start **after today**, and where the ' +
+    'roster is planned it must show the requester on `shift` and the colleague on `swap.preferred_shift` (409 otherwise).\n' +
+    '3. **The colleague accepts or declines** (`PUT /api/staff-requests/{id}`). No supervisor or admin is involved. Accepting has to happen ' +
+    '**before the swap date** (409 from that day on). It approves the swap at once and **swaps the two staff directly in the stored roster** ' +
+    '(no rostering re-run): on each swap date they exchange pool and shift. Dates in a month with no roster yet are applied when that ' +
+    'month is rostered.\n\n' +
+    'The requester can withdraw the swap while it is pending. Swaps don\'t use any entitlement.',
 };
 
 export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
@@ -388,8 +379,9 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
         'catalog\'s `D`, `E`, `L`, `N`); nothing else is accepted. For time off use LEAVE. ' +
         '`leave_type_key` must not be sent. `pool_id` is optional. `start_date` must be the day after tomorrow (today in `APP_TIMEZONE`, e.g. Asia/Kolkata) or later. ' +
         '\n- **SWAP** (`request_category: "SHIFT"` + `swap`): ask a colleague to swap. `shift` = your own shift alias, ' +
-        '`swap.target_staff_id` = the colleague, `swap.preferred_shift` = their shift alias you want. Needs the colleague to have a login, ' +
-        'a supervisor and a hospital admin; no date limit, no entitlement used.\n\n' +
+        '`swap.target_staff_id` = the colleague, `swap.preferred_shift` = their shift alias you want. The colleague must have a login; `start_date` must be after today; ' +
+        'where the roster is planned it must show you on `shift` and the colleague on `preferred_shift` (409). It goes to the colleague, ' +
+        'who accepts or declines it (see PUT); no entitlement used.\n\n' +
         'LEAVE and swaps are created as `PENDING` for review; `status` can be left out.\n\n' +
         '**Preferred shift (SHIFT without `swap`) is approved automatically**: if the date, shift and balance checks pass, it is ' +
         'saved as `APPROVED` and its days come off a `<yearly|monthly>Entitled[Name]PreferredShifts` key in `availableEntitlements` ' +
@@ -598,8 +590,8 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   },
                 },
                 swap: {
-                  summary: 'SWAP: created, PENDING at stage SUPERVISOR (then a hospital admin)',
-                  value: { success: true, data: swapRequestExample, message: 'Shift swap request sent to your supervisor' },
+                  summary: 'SWAP: created, PENDING, sent to the colleague to accept',
+                  value: { success: true, data: swapRequestExample, message: 'Shift swap request sent to STAFF-0312 (Ashley Martinez) to accept' },
                 },
               },
             },
@@ -654,13 +646,9 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   summary: 'SWAP: colleague has no active login',
                   value: { error: 'The selected colleague has no active login account to receive the swap request' },
                 },
-                swapNoSupervisor: {
-                  summary: 'SWAP: no supervisor to review it',
-                  value: { error: 'No other active supervisor account is linked to review the swap. Assign an active supervisor.' },
-                },
-                swapNoAdmin: {
-                  summary: 'SWAP: no hospital admin for the final approval',
-                  value: { error: 'No active hospital admin account is available for final approval.' },
+                swapNotAfterToday: {
+                  summary: 'SWAP: starts today or earlier (the colleague must accept before the swap date)',
+                  value: { error: 'A swap must start after today (2027-01-01 in Asia/Kolkata) so the colleague can accept it first' },
                 },
                 swapWithEntitlementKey: {
                   summary: 'SWAP: entitlement_key sent',
@@ -672,7 +660,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
         },
         403: { description: 'Non-admins may only submit requests for their own staff profile (matched by email)' },
         409: {
-          description: 'SHIFT PREFERENCE only: not enough left on the PreferredShifts key(s). Nothing is saved and no balance changes.',
+          description: 'SHIFT PREFERENCE: not enough left on the PreferredShifts key(s). SWAP: the planned roster doesn\'t show the requester on `shift` and the colleague on `swap.preferred_shift`. Nothing is saved and no balance changes.',
           content: {
             'application/json': {
               examples: {
@@ -683,6 +671,13 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                 preferenceTooFew: {
                   summary: 'SHIFT PREFERENCE: fewer days left than requested',
                   value: { error: 'Not enough preferred shifts left: the request needs 3 day(s) but yearlyEntitledPreferredShifts has only 2' },
+                },
+                swapRosterMismatch: {
+                  summary: 'SWAP: the roster shows different shifts (pick the colleague from swap-feasibility)',
+                  value: {
+                    error: 'The roster does not match this swap (STAFF-0310 on E, STAFF-0311 on N): 2027-02-16: STAFF-0310 E (SCRUB-NUR-0001), STAFF-0311 L (SCRUB-NUR-0001)',
+                    mismatches: [{ date: '2027-02-16', requester: { pool: 'SCRUB-NUR-0001', shift: 'E' }, colleague: { pool: 'SCRUB-NUR-0001', shift: 'L' } }],
+                  },
                 },
               },
             },
@@ -717,18 +712,12 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   value: { success: true, data: [swapRequestExample, shiftRequestExample, staffRequestExample] },
                 },
                 reviewQueue: {
-                  summary: 'Supervisor review queue (?status=PENDING): LEAVE and SWAP to decide (can_review: true)',
-                  value: {
-                    success: true,
-                    data: [
-                      { ...swapRequestExample, can_review: true },
-                      { ...staffRequestExample, can_review: true },
-                    ],
-                  },
+                  summary: 'Supervisor review queue (?status=PENDING): LEAVE to decide (can_review: true)',
+                  value: { success: true, data: [{ ...staffRequestExample, can_review: true }] },
                 },
-                adminQueue: {
-                  summary: 'Hospital admin queue (?status=PENDING): SWAP at stage ADMIN for final approval',
-                  value: { success: true, data: [{ ...swapAtAdminExample, can_review: true }] },
+                colleagueQueue: {
+                  summary: 'Colleague queue (?status=PENDING): a SWAP sent to me to accept or decline',
+                  value: { success: true, data: [{ ...swapRequestExample, can_review: true }] },
                 },
                 approvedHistory: {
                   summary: 'Approved history (?status=APPROVED): LEAVE, SHIFT PREFERENCE and SWAP',
@@ -777,7 +766,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
         '',
         '**What the server does:**',
         "1. Builds the roster payload for the requester's group only: their pools' department + ward group, merged with any group that shares staff (the same grouping as a roster run). The group is built even if it has fewer than 2 dynamic-contract staff.",
-        '2. The window is the unbroken run of **already-rostered** days around the swap date, never before today (in `APP_TIMEZONE`): the solver needs a planned day for every staff member on every day it is sent. E.g. if only January is rostered, a check made on 30 Dec for 18 Jan sends 1–31 Jan. `assigned_schedules` = the planned roster, `previous_schedules` = attendance history.',
+        '2. The window is the unbroken run of **already-rostered** days around the swap date, never before today (in `APP_TIMEZONE`): the solver needs a planned day for every staff member on every day it is sent. E.g. if only February is rostered, a check made on 1 Jan for 18 Feb sends 1–28 Feb. `assigned_schedules` = the planned roster, `previous_schedules` = attendance history, contract rules as in a roster run (pattern rules carry `forbidden: true`, without which the solver would not report them).',
         '3. Adds `swap_requests: [staff_id, date, shift]` and sends the payload (raw, not wrapped in `{data, config}`) to the solver\'s swap-scoring WebSocket, `WEBSOCKET_URL_ROSTER_SWAP` (e.g. `ws://127.0.0.1:8000/roster/swapping_score`).',
         '4. Waits for the solver (default 120 s, `SWAP_FEASIBILITY_TIMEOUT_MS`) and returns its result.',
         '',
@@ -788,7 +777,9 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
         '- `candidates`: the same, as a list: `feasible` = no hard rule broken for either person, `soft_penalty` = sum of soft weights. Feasible first, then lowest penalty.',
         '- `current_assignment`: the requester\'s planned pool and shift that day; `group_pools`: the pools in the payload; `swap_request`: what was sent.',
         '',
-        'The solver only proposes colleagues who are planned on the wanted `shift` in the **same pool** that day.',
+        'The solver only proposes colleagues who are planned on the wanted `shift` in the **same pool** that day; if there are none, `candidates` and `feasibility` are empty (200).',
+        '',
+        '**How the solver scores a candidate:** it swaps the two shifts in the planned roster and checks every active rule of each person\'s contract over the window: shift patterns (e.g. `late_followed_early` = L then E), consecutive working / free days, weekend rules and the min / max number of assignments. Only breaches that touch the window are counted, and a rule the roster already broke before the swap is reported too. The weight shown is the rule\'s weight from `weighted_constraints` (`null` if it has none).',
       ].join('\n'),
       requestBody: {
         required: true,
@@ -799,39 +790,216 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
               required: ['staff_id', 'date', 'shift'],
               additionalProperties: false,
               properties: {
-                staff_id: { type: 'string', example: 'STAFF-0001', description: 'The requester (external staff id).' },
-                date: { type: 'string', format: 'date', example: '2027-01-10', description: 'The day to swap: today or later, and the requester must have a planned working shift that day.' },
-                shift: { type: 'string', example: 'N', description: "The shift the requester wants instead: an ACTIVE alias from the organization's Shift catalog (`GET /api/catalogs/shift`)." },
+                staff_id: { type: 'string', example: 'STAFF-0301', description: 'The requester (external staff id).' },
+                date: { type: 'string', format: 'date', example: '2027-02-18', description: 'The day to swap: today or later, and the requester must have a planned working shift that day.' },
+                shift: { type: 'string', example: 'L', description: "The shift the requester wants instead: an ACTIVE alias from the organization's Shift catalog (`GET /api/catalogs/shift`)." },
               },
             },
             examples: {
-              wantNight: { summary: 'SWAP: I am on Day (D) on 10 Jan and want Night (N)', value: { staff_id: 'STAFF-0001', date: '2027-01-10', shift: 'N' } },
+              wantLate: { summary: 'SWAP: STAFF-0301 is on Early (E) on 18 Feb and wants Late (L)', value: { staff_id: 'STAFF-0301', date: '2027-02-18', shift: 'L' } },
+              wantLateOn16th: { summary: 'SWAP: STAFF-0301 is on Early (E) on 16 Feb and wants Late (L)', value: { staff_id: 'STAFF-0301', date: '2027-02-16', shift: 'L' } },
+              nobodyOnNight: { summary: 'SWAP: wants Night (N) on 16 Feb, which nobody in the pool works', value: { staff_id: 'STAFF-0301', date: '2027-02-16', shift: 'N' } },
             },
           },
         },
       },
       responses: {
         200: {
-          description: 'The solver answered',
+          description: 'The solver answered. Real replies from the new solver (`hospital_optimizations`) for the February 2027 roster of the OR nurse group.',
           content: {
             'application/json': {
-              example: {
-                success: true,
-                data: {
-                  swap_request: ['STAFF-0001', '2027-01-10', 'N'],
-                  current_assignment: { pool: 'TRA-SUR-0001', shift: 'D' },
-                  group_pools: ['TRA-SUR-0001', 'SUR-0011', 'OPE-THE-0008', 'CHA-NUR-0005'],
-                  candidates: [
-                    { staff_id: 'STAFF-0006', feasible: true, soft_penalty: 14,
-                      candidate: { hard_violations: [], soft_violations: [] },
-                      requester: { hard_violations: [], soft_violations: [{ name: 'late_followed_day', weight: 14 }] } },
-                    { staff_id: 'STAFF-0106', feasible: false, soft_penalty: 0,
-                      candidate: { hard_violations: [{ name: 'night_followed_day', weight: 35 }], soft_violations: [] },
-                      requester: { hard_violations: [], soft_violations: [] } },
-                  ],
-                  feasibility: {
-                    'STAFF-0006': { 'STAFF-0006': {}, 'STAFF-0001': { late_followed_day: [false, 14] } },
-                    'STAFF-0106': { 'STAFF-0106': { night_followed_day: [true, 35] }, 'STAFF-0001': {} },
+              examples: {
+                candidateBreaksRule: {
+                  summary: 'STAFF-0301 is on E on 18 Feb and wants L: every candidate would work E right after their L on the 17th (late_followed_early, soft)',
+                  value: {
+                    "success": true,
+                    "data": {
+                      "swap_request": [
+                        "STAFF-0301",
+                        "2027-02-18",
+                        "L"
+                      ],
+                      "current_assignment": {
+                        "pool": "OR-NUR-0001",
+                        "shift": "E"
+                      },
+                      "group_pools": [
+                        "GEN-ANE-0003",
+                        "ENV-POOL-0001",
+                        "OR-NUR-0001",
+                        "SCRUB-NUR-0001",
+                        "ANES-POOL-0001",
+                        "ANES-POOL-0002"
+                      ],
+                      "candidates": [
+                        {
+                          "staff_id": "STAFF-0300",
+                          "feasible": true,
+                          "soft_penalty": 28,
+                          "candidate": {
+                            "hard_violations": [],
+                            "soft_violations": [
+                              {
+                                "name": "late_followed_early",
+                                "weight": 28
+                              }
+                            ]
+                          },
+                          "requester": {
+                            "hard_violations": [],
+                            "soft_violations": []
+                          }
+                        },
+                        {
+                          "staff_id": "STAFF-0303",
+                          "feasible": true,
+                          "soft_penalty": 28,
+                          "candidate": {
+                            "hard_violations": [],
+                            "soft_violations": [
+                              {
+                                "name": "late_followed_early",
+                                "weight": 28
+                              }
+                            ]
+                          },
+                          "requester": {
+                            "hard_violations": [],
+                            "soft_violations": []
+                          }
+                        }
+                      ],
+                      "feasibility": {
+                        "STAFF-0303": {
+                          "STAFF-0303": {
+                            "late_followed_early": [
+                              false,
+                              28
+                            ]
+                          },
+                          "STAFF-0301": {}
+                        },
+                        "STAFF-0300": {
+                          "STAFF-0300": {
+                            "late_followed_early": [
+                              false,
+                              28
+                            ]
+                          },
+                          "STAFF-0301": {}
+                        }
+                      }
+                    }
+                  },
+                },
+                requesterBreaksRule: {
+                  summary: 'STAFF-0301 is on E on 16 Feb and wants L: the requester would then go L on the 16th to D on the 17th (late_followed_day, soft)',
+                  value: {
+                    "success": true,
+                    "data": {
+                      "swap_request": [
+                        "STAFF-0301",
+                        "2027-02-16",
+                        "L"
+                      ],
+                      "current_assignment": {
+                        "pool": "OR-NUR-0001",
+                        "shift": "E"
+                      },
+                      "group_pools": [
+                        "GEN-ANE-0003",
+                        "ENV-POOL-0001",
+                        "OR-NUR-0001",
+                        "SCRUB-NUR-0001",
+                        "ANES-POOL-0001",
+                        "ANES-POOL-0002"
+                      ],
+                      "candidates": [
+                        {
+                          "staff_id": "STAFF-0300",
+                          "feasible": true,
+                          "soft_penalty": 14,
+                          "candidate": {
+                            "hard_violations": [],
+                            "soft_violations": []
+                          },
+                          "requester": {
+                            "hard_violations": [],
+                            "soft_violations": [
+                              {
+                                "name": "late_followed_day",
+                                "weight": 14
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "staff_id": "STAFF-0303",
+                          "feasible": true,
+                          "soft_penalty": 14,
+                          "candidate": {
+                            "hard_violations": [],
+                            "soft_violations": []
+                          },
+                          "requester": {
+                            "hard_violations": [],
+                            "soft_violations": [
+                              {
+                                "name": "late_followed_day",
+                                "weight": 14
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "feasibility": {
+                        "STAFF-0303": {
+                          "STAFF-0303": {},
+                          "STAFF-0301": {
+                            "late_followed_day": [
+                              false,
+                              14
+                            ]
+                          }
+                        },
+                        "STAFF-0300": {
+                          "STAFF-0300": {},
+                          "STAFF-0301": {
+                            "late_followed_day": [
+                              false,
+                              14
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                },
+                noCandidates: {
+                  summary: 'Nobody in the same pool works the wanted shift (N) that day: empty lists',
+                  value: {
+                    "success": true,
+                    "data": {
+                      "swap_request": [
+                        "STAFF-0301",
+                        "2027-02-16",
+                        "N"
+                      ],
+                      "current_assignment": {
+                        "pool": "OR-NUR-0001",
+                        "shift": "E"
+                      },
+                      "group_pools": [
+                        "GEN-ANE-0003",
+                        "ENV-POOL-0001",
+                        "OR-NUR-0001",
+                        "SCRUB-NUR-0001",
+                        "ANES-POOL-0001",
+                        "ANES-POOL-0002"
+                      ],
+                      "candidates": [],
+                      "feasibility": {}
+                    }
                   },
                 },
               },
@@ -842,18 +1010,19 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
           description: 'Invalid input',
           content: { 'application/json': { examples: {
             badShift: { summary: 'shift not in the catalog', value: { error: "shift must be one of the organization's shift aliases: D, E, L, N" } },
-            pastDate: { summary: 'date in the past', value: { error: 'date must be today or later (2026-12-28 in Asia/Kolkata)' } },
-            extraField: { summary: 'unknown field', value: { error: "body: Unrecognized key(s) in object: 'pool_id'" } },
+            pastDate: { summary: 'date in the past', value: { error: 'date must be today or later (2027-01-01 in Asia/Kolkata)' } },
+            extraField: { summary: 'unknown field', value: { error: "body: Unrecognized key(s) in object: 'pool'" } },
           } } },
         },
+        401: { description: 'No or invalid token', content: { 'application/json': { example: { error: 'Access token is required' } } } },
         403: { description: 'Not your staff profile', content: { 'application/json': { example: { error: 'You may only check swaps for your own staff profile' } } } },
         404: { description: 'Unknown staff_id', content: { 'application/json': { example: { error: 'staff_id must reference a staff member in this organization' } } } },
         409: {
           description: 'Nothing to swap',
           content: { 'application/json': { examples: {
-            noRoster: { summary: 'no planned roster that day', value: { error: 'There is no planned roster for STAFF-0001 on 2027-01-10 yet, so there is nothing to swap' } },
-            notWorking: { summary: 'requester is off that day', value: { error: 'STAFF-0001 is not working on 2027-01-10 (O); a swap needs a rostered working shift', current_assignment: { pool: 'DayOff', shift: 'O' } } },
-            sameShift: { summary: 'already on that shift', value: { error: 'STAFF-0001 is already on shift N on 2027-01-10', current_assignment: { pool: 'TRA-SUR-0001', shift: 'N' } } },
+            noRoster: { summary: 'no planned roster that day', value: { error: 'There is no planned roster for STAFF-0301 on 2027-01-20 yet, so there is nothing to swap' } },
+            notWorking: { summary: 'requester is off that day', value: { error: 'STAFF-0301 is not working on 2027-02-13 (V); a swap needs a rostered working shift', current_assignment: { pool: 'DayOff', shift: 'V' } } },
+            sameShift: { summary: 'already on that shift', value: { error: 'STAFF-0301 is already on shift E on 2027-02-16', current_assignment: { pool: 'OR-NUR-0001', shift: 'E' } } },
             noPool: { summary: 'requester has no pool', value: { error: 'This staff member is not assigned to any pool, so there is no roster group to swap within' } },
             roleMismatch: { summary: "requester lacks every pool's role", value: { error: "STAFF-0001 cannot be rostered: none of their pools' roles (TRA-SUR-0001: Senior Surgeon) is in their roles (Senior Staff Nurse, Charge Nurse, Preceptor)" } },
           } } },
@@ -880,10 +1049,9 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                 leaveApproved: { summary: 'LEAVE: approved, 5 days deducted', value: { success: true, data: approvedLeaveExample } },
                 leaveRejected: { summary: 'LEAVE: rejected, balances unchanged', value: { success: true, data: rejectedLeaveExample } },
                 shiftPreference: { summary: 'SHIFT PREFERENCE: approved automatically, 3 days deducted', value: { success: true, data: shiftRequestExample } },
-                swapAtSupervisor: { summary: 'SWAP: waiting for the supervisor (stage SUPERVISOR)', value: { success: true, data: swapRequestExample } },
-                swapAtAdmin: { summary: 'SWAP: supervisor approved, waiting for an admin (stage ADMIN)', value: { success: true, data: swapAtAdminExample } },
-                swapApproved: { summary: 'SWAP: approved by the admin', value: { success: true, data: swapApprovedExample } },
-                swapRejected: { summary: 'SWAP: declined by the supervisor', value: { success: true, data: swapRejectedExample } },
+                swapPending: { summary: 'SWAP: waiting for the colleague (stage COLLEAGUE)', value: { success: true, data: swapRequestExample } },
+                swapApproved: { summary: 'SWAP: accepted by the colleague, swapped in the roster', value: { success: true, data: swapApprovedExample } },
+                swapRejected: { summary: 'SWAP: declined by the colleague', value: { success: true, data: swapRejectedExample } },
               },
             },
           },
@@ -895,20 +1063,21 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
     },
     put: {
       tags: ['StaffRequests'],
-      summary: 'Approve or Reject a Leave or Swap Request',
+      summary: 'Approve or Reject Leave, or Accept or Decline a Swap',
       description:
         'Review decision only: the body must be exactly `{ "status": "APPROVED" | "REJECTED" }` (no other fields). ' +
         'A request can be decided once (409 afterwards).\n\n' +
         '- **LEAVE**: the assigned supervisor decides in one step. Approval deducts the inclusive day count from the leave type\'s ' +
         '`entitlement_key` in `availableEntitlements` (too little → 409, nothing changes; key not held → approved without a deduction). ' +
         'Rejection changes no balance.\n' +
-        '- **SWAP**: two steps. The supervisor\'s approval forwards it to a hospital admin (still `PENDING`, `stage: "ADMIN"`); the ' +
-        'admin\'s approval is final and swaps the two staff members directly in the stored roster, with no solver re-run: on each swap ' +
+        '- **SWAP**: only the **colleague it was sent to** decides (not the requester, supervisor or admin; 403). `APPROVED` = accept, ' +
+        '`REJECTED` = decline. Accepting must happen **before the swap date** (`start_date`, today in `APP_TIMEZONE`; 409 from that day on, ' +
+        'declining still works). Accepting is final and swaps the two staff members directly in the stored roster, with no solver re-run: on each swap ' +
         'date the requester takes the colleague\'s pool and shift and the colleague takes theirs, in `employee_centric`, `pool_centric` and ' +
         '`date_centric`, in the same transaction as the approval. The result is in `metadata.roster_swap` ' +
         '(`applied_dates`, plus `not_rostered_dates` for months with no roster yet, applied when that month is rostered). ' +
         'If the roster on a swap date doesn\'t show the requester on `shift` and the colleague on `swap.preferred_shift`, or a rostering ' +
-        'run is in progress, approval is refused with 409 and the swap stays PENDING. Either reviewer can reject. Swaps use no entitlement.\n' +
+        'run is in progress, accepting is refused with 409 and the swap stays PENDING. The decision is in `metadata.colleague_decision`. Swaps use no entitlement.\n' +
         '- **SHIFT PREFERENCE**: nothing to review, it was approved automatically when created; PUT returns 409.\n\n' +
         'LEAVE outcome in `metadata.entitlement_deduction`:\n\n' +
         '- `{ applied: true, key, days, before, after }`: deducted\n' +
@@ -928,7 +1097,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
               additionalProperties: false,
             },
             examples: {
-              approve: { summary: 'Approve (LEAVE: final; SWAP: supervisor forwards / admin finalizes)', value: { status: 'APPROVED' } },
+              approve: { summary: 'Approve (LEAVE: supervisor; SWAP: the colleague accepts, final)', value: { status: 'APPROVED' } },
               reject: { summary: 'Reject (LEAVE or SWAP, at either stage)', value: { status: 'REJECTED' } },
             },
           },
@@ -964,16 +1133,12 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   summary: 'LEAVE rejected: balances unchanged',
                   value: { success: true, data: rejectedLeaveExample, message: 'Request decision saved' },
                 },
-                swapForwarded: {
-                  summary: 'SWAP approved by the supervisor: forwarded to a hospital admin (still PENDING)',
-                  value: { success: true, data: swapAtAdminExample, message: 'Forwarded to hospital admin for final approval' },
-                },
-                swapApproved: {
-                  summary: 'SWAP approved by the admin: the two staff swapped in the stored roster (no re-run)',
-                  value: { success: true, data: swapApprovedExample, message: 'Swap approved; shifts swapped in the roster' },
+                swapAccepted: {
+                  summary: 'SWAP accepted by the colleague: approved, the two staff swapped in the stored roster (no re-run)',
+                  value: { success: true, data: swapApprovedExample, message: 'Swap accepted; shifts swapped in the roster' },
                 },
                 swapRejected: {
-                  summary: 'SWAP declined (supervisor or admin)',
+                  summary: 'SWAP declined by the colleague',
                   value: { success: true, data: swapRejectedExample, message: 'Swap request declined' },
                 },
               },
@@ -986,12 +1151,8 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
             'application/json': {
               examples: {
                 anyBadBody: { summary: 'Any: body is not exactly { status }', value: { error: 'Unrecognized key(s) in object: \'reason\'' } },
-                swapNoAdmin: {
-                  summary: 'SWAP (supervisor step): no hospital admin to forward to',
-                  value: { error: 'No active hospital admin account is available for final approval.' },
-                },
                 swapColleagueGone: {
-                  summary: 'SWAP (admin step): a participant left the organization',
+                  summary: 'SWAP: a participant left the organization',
                   value: { error: 'Both swap participants must still belong to this organization.' },
                 },
               },
@@ -1007,15 +1168,14 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   summary: 'LEAVE: not the assigned supervisor',
                   value: { error: 'Only the assigned supervisor may review this request; staff cannot approve their own leave' },
                 },
-                swapNotSupervisor: { summary: 'SWAP at stage SUPERVISOR: not the supervisor', value: { error: 'Only the assigned supervisor may review this swap' } },
-                swapNotAdmin: { summary: 'SWAP at stage ADMIN: not a hospital admin', value: { error: 'Only a hospital admin may finalize this swap' } },
+                swapNotColleague: { summary: 'SWAP: not the colleague it was sent to (requester, supervisor, admin or anyone else)', value: { error: 'Only the colleague asked to swap may accept or decline this swap' } },
               },
             },
           },
         },
         404: { description: 'Not found' },
         409: {
-          description: 'Already decided, (LEAVE) not enough balance, or (SWAP) the roster doesn\'t match / a rostering run is in progress. Nothing is changed.',
+          description: 'Already decided, (LEAVE) not enough balance, or (SWAP) too late / the roster doesn\'t match / a rostering run is in progress. Nothing is changed.',
           content: {
             'application/json': {
               examples: {
@@ -1024,18 +1184,22 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
                   value: { error: 'Not enough yearlyEntitledLeaves left to approve: the request needs 5 day(s) but only 3 remain.' },
                 },
                 swapRosterMismatch: {
-                  summary: 'SWAP (admin step): the roster no longer shows the two staff on the swapped shifts',
+                  summary: 'SWAP: the roster no longer shows the two staff on the swapped shifts',
                   value: {
                     error:
-                      'The roster no longer matches this swap (STAFF-NA-0001 on D, STAFF-NB-0002 on N): ' +
-                      '2027-01-15: STAFF-NA-0001 D (OR-NUR-0001), STAFF-NB-0002 O',
+                      'The roster no longer matches this swap (STAFF-0310 on E, STAFF-0312 on L): ' +
+                      '2027-02-16: STAFF-0310 E (SCRUB-NUR-0001), STAFF-0312 O',
                     mismatches: [
-                      { date: '2027-01-15', requester: { pool: 'OR-NUR-0001', shift: 'D' }, colleague: { pool: null, shift: 'O' } },
+                      { date: '2027-02-16', requester: { pool: 'SCRUB-NUR-0001', shift: 'E' }, colleague: { pool: 'DayOff', shift: 'O' } },
                     ],
                   },
                 },
+                swapTooLate: {
+                  summary: 'SWAP: accepted on or after the swap date',
+                  value: { error: 'The swap starts on 2027-02-16; it had to be accepted before that date (today is 2027-02-16)' },
+                },
                 swapRosteringRunning: {
-                  summary: 'SWAP (admin step): a rostering run is in progress',
+                  summary: 'SWAP: a rostering run is in progress',
                   value: { error: 'A rostering run is in progress; approve the swap again once it has finished.' },
                 },
                 alreadyReviewed: {
@@ -1054,7 +1218,7 @@ export const leaveRequestsDocs: OpenAPIV3.PathsObject = {
       description:
         'Only the requester can withdraw, and only while the request is PENDING:\n\n' +
         '- **LEAVE**: while waiting for the supervisor.\n' +
-        '- **SWAP**: while at stage SUPERVISOR or ADMIN.\n' +
+        '- **SWAP**: while the colleague hasn\'t decided.\n' +
         '- **SHIFT PREFERENCE**: never pending (approved on creation), so it can\'t be withdrawn (409).\n\n' +
         'Balances are not affected.',
       parameters: [requestIdParam],

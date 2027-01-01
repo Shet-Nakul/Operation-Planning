@@ -202,228 +202,215 @@ test('reassigned pending requests route only to the current supervisor', async (
   }
 });
 
-const swap = { ...leave, request_category: 'SHIFT', leave_type_key: undefined, shift: 'E', swap: { target_staff_id: 'STAFF-002', preferred_shift: 'E' } };
+// Swaps must start after today, so they use far-future dates. STAFF-002 (account 2) is the colleague.
+const swap = { ...leave, request_category: 'SHIFT', leave_type_key: undefined, shift: 'E', start_date: '2099-11-12', end_date: '2099-11-14', swap: { target_staff_id: 'STAFF-002', preferred_shift: 'E' } };
 const admin = { id: 4, organization_id: 5, email: 'admin@example.test', is_active: true, role: { name: 'ADMIN' } };
 
-function enableSwapAdmins(admins = [admin]) {
+function enableSwapAccounts(admins = [admin]) {
   prisma.user.findMany = async ({ where }) => [...accounts, ...admins].filter(account =>
     account.organization_id === where.organization_id && account.is_active &&
     (!where.email || account.email.toLowerCase() === where.email.equals.toLowerCase()) &&
     (!where.role || (typeof where.role.name === 'string' ? account.role.name === where.role.name : where.role.name.in.includes(account.role.name))));
+  prisma.staff.findFirst = async ({ where }) => members.find(member => member.organization_id === where.organization_id &&
+    (where.staff_id ? member.staff_id === where.staff_id : member.id === where.id)) ?? null;
 }
 
-test('swaps require supervisor approval before hospital admin final approval', async () => {
-  enableSwapAdmins();
+test('a swap goes to the chosen colleague, who alone accepts it; acceptance approves it at once', async () => {
+  enableSwapAccounts();
   const submitted = await invoke(workflow.createStaffRequest, 1, { ...swap, metadata: { stage: 'ADMIN' } });
   assert.equal(submitted.code, 201);
-  assert.equal(requests[0].metadata.stage, 'SUPERVISOR');
+  assert.match(submitted.body.message, /sent to STAFF-002/);
+  assert.equal(requests[0].metadata.stage, 'COLLEAGUE');
+  assert.deepEqual(requests[0].metadata.target_user_ids, [2]);
+  assert.equal(requests[0].metadata.supervisor_user_ids, undefined);
   assert.equal((await invoke(workflow.getStaffRequests, 2)).body.data[0].can_review, true);
-  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN')).code, 403);
+  assert.equal((await invoke(workflow.getStaffRequests, 1)).body.data[0].can_review, false);
+  // not the requester, not an unrelated user, not an admin
   assert.equal((await invoke(workflow.updateStaffRequest, 1, { status: 'APPROVED' })).code, 403);
-  const forwarded = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
-  assert.equal(forwarded.code, 200);
-  assert.equal(requests[0].status, 'PENDING');
-  assert.equal(requests[0].metadata.stage, 'ADMIN');
-  assert.equal(rosterWrites.length, 0);
-  assert.equal((await invoke(workflow.getStaffRequests, 2)).body.data[0].can_review, false);
-  const originalFindFirst = prisma.user.findFirst;
-  prisma.user.findFirst = async args => args.where.id === admin.id ? admin : originalFindFirst(args);
-  assert.equal((await invoke(workflow.getStaffRequests, 4, {}, {}, 5, 'ADMIN')).body.data[0].can_review, true);
-  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 403);
-  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN')).code, 200);
+  assert.equal((await invoke(workflow.updateStaffRequest, 3, { status: 'APPROVED' })).code, 403);
+  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN')).code, 403);
+  const accepted = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
+  assert.equal(accepted.code, 200);
+  assert.equal(accepted.body.message, 'Swap accepted; shifts swapped in the roster');
   assert.equal(requests[0].status, 'APPROVED');
-  assert.equal(requests[0].metadata.supervisor_decision.by, 2);
-  assert.equal(requests[0].metadata.admin_decision.by, 4);
+  assert.equal(requests[0].metadata.colleague_decision.by, 2);
   // no roster stored for those dates yet: nothing to swap now, the solver gets the approved swap later
-  assert.deepEqual({ ...requests[0].metadata.roster_swap, at: undefined }, { applied_dates: [], not_rostered_dates: ['2026-11-12', '2026-11-13', '2026-11-14'], at: undefined });
+  assert.deepEqual({ ...requests[0].metadata.roster_swap, at: undefined }, { applied_dates: [], not_rostered_dates: ['2099-11-12', '2099-11-13', '2099-11-14'], at: undefined });
   assert.equal(rosterWrites.length, 0);
-  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'REJECTED' }, {}, 5, 'ADMIN')).code, 409);
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' })).code, 409);
 });
 
-test('supervisor and admin rejection each end the swap workflow', async () => {
-  enableSwapAdmins();
-  await invoke(workflow.createStaffRequest, 1, swap);
-  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' })).code, 200);
+test('the colleague can decline; the roster is left alone', async () => {
+  enableSwapAccounts();
+  rosters['2099-11'] = novemberRoster();
+  const before = JSON.stringify(rosters['2099-11']);
+  prisma.shift.findMany = async () => [{ alias: 'E' }, { alias: 'N' }];
+  await invoke(workflow.createStaffRequest, 1, nightSwap);
+  const declined = await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' });
+  assert.equal(declined.code, 200);
+  assert.equal(declined.body.message, 'Swap request declined');
   assert.equal(requests[0].status, 'REJECTED');
-  assert.equal(rosterWrites.length, 0);
-  requests = [];
-  await invoke(workflow.createStaffRequest, 1, swap);
-  await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
-  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'REJECTED' }, {}, 5, 'ADMIN')).code, 200);
-  assert.equal(requests[0].status, 'REJECTED');
-  assert.equal(rosterWrites.length, 0);
+  assert.equal(requests[0].metadata.colleague_decision.status, 'REJECTED');
+  assert.equal(JSON.stringify(rosters['2099-11']), before);
 });
 
-test('any current organization admin can finalize even when they submitted on behalf of staff', async () => {
-  enableSwapAdmins();
-  const secondAdmin = { ...admin, id: 5, email: 'admin2@example.test' };
-  const lateAdmin = { ...admin, id: 6, email: 'admin3@example.test' };
-  const originalFindFirst = prisma.user.findFirst;
-  prisma.user.findFirst = async args => [admin, secondAdmin, lateAdmin].find(account => account.id === args.where.id) || originalFindFirst(args);
-  assert.equal((await invoke(workflow.createStaffRequest, 4, swap, {}, 5, 'ADMIN')).code, 201);
-  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
-  enableSwapAdmins([admin, secondAdmin, lateAdmin]);
-  for (const account of [admin, secondAdmin, lateAdmin]) {
-    const inbox = await invoke(workflow.getStaffRequests, account.id, {}, {}, 5, 'ADMIN');
-    assert.equal(inbox.body.data[0].can_review, true);
-    const detail = await invoke(workflow.getStaffRequestById, account.id, {}, {}, 5, 'ADMIN');
-    assert.equal(detail.body.data.can_review, true);
+test('a swap must start after today, and can only be accepted before its date', async () => {
+  enableSwapAccounts();
+  for (const start_date of [isoInDays(0), isoInDays(-1)]) {
+    const refused = await invoke(workflow.createStaffRequest, 1, { ...swap, start_date, end_date: isoInDays(1) });
+    assert.equal(refused.code, 400);
+    assert.match(refused.body.error, /must start after today/);
   }
-  assert.equal((await invoke(workflow.updateStaffRequest, 6, { status: 'APPROVED' }, {}, 6, 'ADMIN')).code, 403);
-  assert.equal((await invoke(workflow.updateStaffRequest, 6, { status: 'APPROVED' }, {}, 5, 'ADMIN')).code, 200);
-  assert.equal(requests[0].status, 'APPROVED');
+  assert.equal((await invoke(workflow.createStaffRequest, 1, { ...swap, start_date: isoInDays(1), end_date: isoInDays(1) })).code, 201);
+  requests[0].start_date = isoInDays(0); // the swap day has come
+  const late = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
+  assert.equal(late.code, 409);
+  assert.match(late.body.error, /had to be accepted before that date/);
+  assert.equal(requests[0].status, 'PENDING');
+  // declining is still possible
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'REJECTED' })).code, 200);
 });
 
-test('a final admin cannot approve their own staff swap', async () => {
-  enableSwapAdmins();
-  await invoke(workflow.createStaffRequest, 1, swap);
-  await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
-  prisma.user.findMany = async () => [{ ...accounts[0], role: { name: 'ADMIN' } }, admin];
-  assert.equal((await invoke(workflow.updateStaffRequest, 1, { status: 'APPROVED' }, {}, 5, 'ADMIN')).code, 403);
-  assert.equal(rosterWrites.length, 0);
+test('a swap needs the requester shift, a catalog shift and a colleague with a login', async () => {
+  enableSwapAccounts();
+  assert.match((await invoke(workflow.createStaffRequest, 1, { ...swap, shift: undefined })).body.error, /shift is required for SHIFT requests/);
+  assert.match((await invoke(workflow.createStaffRequest, 1, { ...swap, shift: 'X' })).body.error, /shift aliases/);
+  assert.match((await invoke(workflow.createStaffRequest, 1, { ...swap, swap: { target_staff_id: 'STAFF-001', preferred_shift: 'E' } })).body.error, /yourself/);
+  const originalEmail = members[1].email;
+  members[1].email = 'nobody@example.test';
+  try {
+    assert.match((await invoke(workflow.createStaffRequest, 1, swap)).body.error, /no active login account/);
+  } finally {
+    members[1].email = originalEmail;
+  }
+  assert.equal(requests.length, 0);
 });
 
-test('final approval no longer needs the staff to be in a pool (no rostering re-run)', async () => {
-  enableSwapAdmins();
+test('a swap whose shifts do not match the planned roster is refused when it is requested', async () => {
+  enableSwapAccounts();
+  rosters['2099-11'] = novemberRoster();
+  prisma.shift.findMany = async () => [{ alias: 'E' }, { alias: 'N' }];
+  const wrong = await invoke(workflow.createStaffRequest, 1, { ...nightSwap, shift: 'N', swap: { target_staff_id: 'STAFF-002', preferred_shift: 'E' } });
+  assert.equal(wrong.code, 409);
+  assert.match(wrong.body.error, /roster does not match this swap.*2099-11-29: STAFF-001 E \(POOL-1\), STAFF-002 N \(POOL-2\)/);
+  assert.equal(requests.length, 0);
+});
+
+test('accepting no longer needs the staff to be in a pool (no rostering re-run)', async () => {
+  enableSwapAccounts();
   await invoke(workflow.createStaffRequest, 1, swap);
-  await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
   prisma.staff.findMany = async () => members.map(member => ({ ...member, pool_assignments: [] }));
-  const response = await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN');
+  const response = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
   assert.equal(response.code, 200);
   assert.equal(requests[0].status, 'APPROVED');
 });
 
-// Roster for November with STAFF-001 on E in POOL-1 and STAFF-002 on N in POOL-2, plus an unrelated STAFF-009.
+// Roster for November 2099 with STAFF-001 on E in POOL-1 and STAFF-002 on N in POOL-2, plus an unrelated STAFF-009.
 function novemberRoster() {
   return {
-    id: 77, organization_id: 5, year: 2026, month: 11,
+    id: 77, organization_id: 5, year: 2099, month: 11,
     employee_centric: {
-      'STAFF-001': { '2026-11-29': { pool: 'POOL-1', shift: 'E' }, '2026-11-30': { pool: 'POOL-1', shift: 'E' } },
-      'STAFF-002': { '2026-11-29': { pool: 'POOL-2', shift: 'N' }, '2026-11-30': { pool: 'POOL-2', shift: 'N' } },
-      'STAFF-009': { '2026-11-29': { pool: 'POOL-1', shift: 'E' } },
+      'STAFF-001': { '2099-11-29': { pool: 'POOL-1', shift: 'E' }, '2099-11-30': { pool: 'POOL-1', shift: 'E' } },
+      'STAFF-002': { '2099-11-29': { pool: 'POOL-2', shift: 'N' }, '2099-11-30': { pool: 'POOL-2', shift: 'N' } },
+      'STAFF-009': { '2099-11-29': { pool: 'POOL-1', shift: 'E' } },
     },
     pool_centric: {
-      'POOL-1': { '2026-11-29': { E: ['STAFF-009', 'STAFF-001'] }, '2026-11-30': { E: ['STAFF-001'] } },
-      'POOL-2': { '2026-11-29': { N: ['STAFF-002'] }, '2026-11-30': { N: ['STAFF-002'] } },
+      'POOL-1': { '2099-11-29': { E: ['STAFF-009', 'STAFF-001'] }, '2099-11-30': { E: ['STAFF-001'] } },
+      'POOL-2': { '2099-11-29': { N: ['STAFF-002'] }, '2099-11-30': { N: ['STAFF-002'] } },
     },
     date_centric: {
-      '2026-11-29': { 'POOL-1': { E: ['STAFF-009', 'STAFF-001'] }, 'POOL-2': { N: ['STAFF-002'] } },
-      '2026-11-30': { 'POOL-1': { E: ['STAFF-001'] }, 'POOL-2': { N: ['STAFF-002'] } },
+      '2099-11-29': { 'POOL-1': { E: ['STAFF-009', 'STAFF-001'] }, 'POOL-2': { N: ['STAFF-002'] } },
+      '2099-11-30': { 'POOL-1': { E: ['STAFF-001'] }, 'POOL-2': { N: ['STAFF-002'] } },
     },
     stats: {},
   };
 }
-const nightSwap = { ...swap, start_date: '2026-11-29', end_date: '2026-12-01', swap: { target_staff_id: 'STAFF-002', preferred_shift: 'N' } };
+const nightSwap = { ...swap, start_date: '2099-11-29', end_date: '2099-12-01', swap: { target_staff_id: 'STAFF-002', preferred_shift: 'N' } };
 
-async function approveSwapToAdmin(body = nightSwap) {
-  enableSwapAdmins();
+async function requestNightSwap(body = nightSwap) {
+  enableSwapAccounts();
   prisma.shift.findMany = async () => [{ alias: 'E' }, { alias: 'N' }];
   assert.equal((await invoke(workflow.createStaffRequest, 1, body)).code, 201);
-  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
 }
 
-test('final swap approval exchanges both staff in the stored roster instead of re-running rostering', async () => {
-  rosters['2026-11'] = novemberRoster();
-  await approveSwapToAdmin();
-  const response = await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN');
+test('accepting a swap exchanges both staff in the stored roster instead of re-running rostering', async () => {
+  rosters['2099-11'] = novemberRoster();
+  await requestNightSwap();
+  const response = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
   assert.equal(response.code, 200);
-  assert.equal(response.body.message, 'Swap approved; shifts swapped in the roster');
-  const roster = rosters['2026-11'];
-  for (const date of ['2026-11-29', '2026-11-30']) {
+  const roster = rosters['2099-11'];
+  for (const date of ['2099-11-29', '2099-11-30']) {
     assert.deepEqual(roster.employee_centric['STAFF-001'][date], { pool: 'POOL-2', shift: 'N' });
     assert.deepEqual(roster.employee_centric['STAFF-002'][date], { pool: 'POOL-1', shift: 'E' });
     assert.deepEqual(roster.pool_centric['POOL-2'][date].N, ['STAFF-001']);
     assert.deepEqual(roster.date_centric[date]['POOL-2'].N, ['STAFF-001']);
   }
   // pool coverage unchanged, unrelated staff untouched
-  assert.deepEqual(roster.pool_centric['POOL-1']['2026-11-29'].E, ['STAFF-009', 'STAFF-002']);
-  assert.deepEqual(roster.date_centric['2026-11-29']['POOL-1'].E, ['STAFF-009', 'STAFF-002']);
-  assert.deepEqual(roster.employee_centric['STAFF-009'], { '2026-11-29': { pool: 'POOL-1', shift: 'E' } });
+  assert.deepEqual(roster.pool_centric['POOL-1']['2099-11-29'].E, ['STAFF-009', 'STAFF-002']);
+  assert.deepEqual(roster.date_centric['2099-11-29']['POOL-1'].E, ['STAFF-009', 'STAFF-002']);
+  assert.deepEqual(roster.employee_centric['STAFF-009'], { '2099-11-29': { pool: 'POOL-1', shift: 'E' } });
   assert.deepEqual(rosterWrites, [77]);
   // December has no roster yet: recorded, applied by the solver later
-  assert.deepEqual({ ...requests[0].metadata.roster_swap, at: undefined }, { applied_dates: ['2026-11-29', '2026-11-30'], not_rostered_dates: ['2026-12-01'], at: undefined });
+  assert.deepEqual({ ...requests[0].metadata.roster_swap, at: undefined }, { applied_dates: ['2099-11-29', '2099-11-30'], not_rostered_dates: ['2099-12-01'], at: undefined });
   assert.equal(requests[0].status, 'APPROVED');
 });
 
-test('a swap whose shifts no longer match the roster is refused, stays pending, and the roster is unchanged', async () => {
-  const roster = novemberRoster();
-  roster.employee_centric['STAFF-002']['2026-11-30'] = { pool: null, shift: 'O' }; // colleague is now off that day
-  rosters['2026-11'] = roster;
-  const before = JSON.stringify(roster);
-  await approveSwapToAdmin();
-  const response = await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN');
+test('a swap whose shifts no longer match the roster when accepted is refused, stays pending, and the roster is unchanged', async () => {
+  rosters['2099-11'] = novemberRoster();
+  await requestNightSwap();
+  rosters['2099-11'].employee_centric['STAFF-002']['2099-11-30'] = { pool: null, shift: 'O' }; // colleague re-rostered off that day
+  const before = JSON.stringify(rosters['2099-11']);
+  const response = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
   assert.equal(response.code, 409);
-  assert.match(response.body.error, /roster no longer matches.*2026-11-30: STAFF-001 E \(POOL-1\), STAFF-002 O/);
-  assert.deepEqual(response.body.mismatches.map(m => m.date), ['2026-11-30']);
+  assert.match(response.body.error, /roster no longer matches.*2099-11-30: STAFF-001 E \(POOL-1\), STAFF-002 O/);
+  assert.deepEqual(response.body.mismatches.map(m => m.date), ['2099-11-30']);
   assert.equal(requests[0].status, 'PENDING');
-  assert.equal(JSON.stringify(rosters['2026-11']), before);
+  assert.equal(JSON.stringify(rosters['2099-11']), before);
   assert.equal(rosterWrites.length, 0);
 });
 
-test('final swap approval waits while a rostering run is in progress', async () => {
-  rosters['2026-11'] = novemberRoster();
-  await approveSwapToAdmin();
+test('accepting waits while a rostering run is in progress', async () => {
+  rosters['2099-11'] = novemberRoster();
+  await requestNightSwap();
   rosteringRunning = true;
-  const response = await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN');
+  const response = await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' });
   assert.equal(response.code, 409);
   assert.match(response.body.error, /rostering run is in progress/);
   assert.equal(requests[0].status, 'PENDING');
   assert.equal(rosterWrites.length, 0);
   rosteringRunning = false;
-  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN')).code, 200);
+  assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
 });
 
-test('rejecting a swap at either stage leaves the roster alone', async () => {
-  rosters['2026-11'] = novemberRoster();
-  const before = JSON.stringify(rosters['2026-11']);
-  await approveSwapToAdmin();
-  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'REJECTED' }, {}, 5, 'ADMIN')).code, 200);
-  assert.equal(JSON.stringify(rosters['2026-11']), before);
-});
-
-test('pending legacy colleague-stage swaps now route to the supervisor first', async () => {
-  enableSwapAdmins();
+test('pending swaps from the old supervisor/admin flow are now decided by the colleague', async () => {
+  enableSwapAccounts();
   await invoke(workflow.createStaffRequest, 1, swap);
-  requests[0].metadata.stage = 'COLLEAGUE';
-  requests[0].metadata.target_user_ids = [3];
-  assert.equal((await invoke(workflow.getStaffRequests, 3)).body.data[0].can_review, false);
+  requests[0].metadata = { ...requests[0].metadata, stage: 'ADMIN', supervisor_user_ids: [3], admin_user_ids: [4] };
+  assert.equal((await invoke(workflow.updateStaffRequest, 4, { status: 'APPROVED' }, {}, 5, 'ADMIN')).code, 403);
   assert.equal((await invoke(workflow.updateStaffRequest, 3, { status: 'APPROVED' })).code, 403);
   assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 200);
-  assert.equal(requests[0].metadata.stage, 'ADMIN');
+  assert.equal(requests[0].status, 'APPROVED');
 });
 
-test('a concurrent stage transition cannot overwrite the current approval stage', async () => {
-  enableSwapAdmins();
+test('a concurrent decision cannot overwrite the first one', async () => {
+  enableSwapAccounts();
   await invoke(workflow.createStaffRequest, 1, swap);
   const update = prisma.leaveShiftRequest.updateMany;
   prisma.leaveShiftRequest.updateMany = async args => {
-    requests[0].metadata = { ...requests[0].metadata, stage: 'ADMIN' };
+    requests[0].metadata = { ...requests[0].metadata, colleague_decision: { by: 2, status: 'REJECTED' } };
     return update(args);
   };
   assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 409);
 });
 
-test('swap submission fails explicitly when no final admin reviewer exists', async () => {
-  const response = await invoke(workflow.createStaffRequest, 1, swap);
-  assert.equal(response.code, 400);
-  assert.match(response.body.error, /hospital admin/);
+test('the requester can withdraw a pending swap; the colleague cannot', async () => {
+  enableSwapAccounts();
+  await invoke(workflow.createStaffRequest, 1, swap);
+  assert.equal((await invoke(workflow.deleteStaffRequest, 2)).code, 403);
+  assert.equal((await invoke(workflow.deleteStaffRequest, 1)).code, 204);
   assert.equal(requests.length, 0);
 });
 
-test('pending swaps follow a reassigned supervisor instead of stale routing metadata', async () => {
-  enableSwapAdmins();
-  await invoke(workflow.createStaffRequest, 1, swap);
-  const originalSupervisor = members[0].supervisor;
-  members[0].supervisor = accounts[2].email;
-  try {
-    assert.equal((await invoke(workflow.getStaffRequests, 2)).body.data[0].can_review, false);
-    assert.equal((await invoke(workflow.getStaffRequests, 3)).body.data[0].can_review, true);
-    assert.equal((await invoke(workflow.updateStaffRequest, 2, { status: 'APPROVED' })).code, 403);
-    assert.equal((await invoke(workflow.updateStaffRequest, 3, { status: 'APPROVED' })).code, 200);
-  } finally {
-    members[0].supervisor = originalSupervisor;
-  }
-});
 test('approving leave deducts its days from the staff availableEntitlements', async () => {
   members[0].availableEntitlements = { yearlyEntitledVacationLeaves: 5, yearlyEntitledCasualLeaves: 12 };
   await invoke(workflow.createStaffRequest, 1, leave); // 2026-11-12..14 = 3 days
@@ -588,7 +575,7 @@ test('a preferred shift cannot start in the past, today or tomorrow; the day aft
 });
 
 test('a swap must ask for a Shift catalog alias too ("O" is refused)', async () => {
-  enableSwapAdmins();
+  enableSwapAccounts();
   const response = await invoke(workflow.createStaffRequest, 1, { ...swap, swap: { ...swap.swap, preferred_shift: 'O' } });
   assert.equal(response.code, 400);
   assert.match(response.body.error, /swap\.preferred_shift must be one of the organization's shift aliases/);

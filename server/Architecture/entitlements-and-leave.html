@@ -441,14 +441,15 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       </div>
     </div>
     <div class="lane" style="--c:var(--hr)">
-      <div class="lane-h"><b>Shift swap</b><span><code>request_category: "SHIFT"</code> + <code>swap</code> · supervisor, then admin · no entitlement</span></div>
+      <div class="lane-h"><b>Shift swap</b><span><code>request_category: "SHIFT"</code> + <code>swap</code> · the colleague accepts · no entitlement</span></div>
       <div class="steps">
-        <div class="step"><span class="q">Valid dates</span>start ≤ end, ≤ 1 year (past dates allowed)<span class="f">400</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Check first</span><code>POST /api/staff-requests/swap-feasibility</code> lists colleagues who could swap</div><span class="arrow">→</span>
+        <div class="step"><span class="q">Valid dates</span>start ≤ end, ≤ 1 year, <strong>start after today</strong><span class="f">400</span></div><span class="arrow">→</span>
         <div class="step"><span class="q">Both shifts</span><code>shift</code> and <code>swap.preferred_shift</code> are ACTIVE catalog aliases<span class="f">400</span></div><span class="arrow">→</span>
         <div class="step"><span class="q">Colleague</span>in the org, not yourself, has an active login<span class="f">400</span></div><span class="arrow">→</span>
-        <div class="step"><span class="q">Reviewers</span>another supervisor account + a hospital admin exist<span class="f">400</span></div><span class="arrow">→</span>
-        <div class="step wait"><span class="q">PENDING · SUPERVISOR → ADMIN</span>either can reject</div><span class="arrow">→</span>
-        <div class="step"><span class="q">Final approval</span>both still in the org; no rostering run in progress<span class="f">400 · 409, stays PENDING</span></div><span class="arrow">→</span>
+        <div class="step"><span class="q">Roster now</span>where planned: requester on <code>shift</code>, colleague on <code>preferred_shift</code><span class="f">409</span></div><span class="arrow">→</span>
+        <div class="step wait"><span class="q">PENDING · COLLEAGUE</span>only the colleague decides; they can decline</div><span class="arrow">→</span>
+        <div class="step"><span class="q">Colleague accepts</span>before the swap date; both still in the org; no rostering run in progress<span class="f">400 · 409, stays PENDING</span></div><span class="arrow">→</span>
         <div class="step"><span class="q">Roster matches</span>on each rostered date: requester on <code>shift</code>, colleague on <code>preferred_shift</code><span class="f">409, stays PENDING</span></div><span class="arrow">→</span>
         <div class="step end"><span class="q">APPROVED</span>the two staff swapped in the stored roster (no solver run)</div>
       </div>
@@ -547,20 +548,22 @@ code{font-family:var(--mono);font-size:10px;background:var(--s2);padding:0 3px;b
       <tr><td>Swap with yourself, or a colleague outside the organization</td><td>400</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Colleague has no active login</td><td>400 — they must be able to see the request</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td><code>shift</code> or <code>swap.preferred_shift</code> not an ACTIVE catalog alias (incl. <code>O</code>)</td><td>400</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>No other supervisor account, or no hospital admin</td><td>400 on submit (and on forwarding, if the admin disappeared)</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Swap dates in the past, today or tomorrow</td><td>Allowed — the date rule applies to shift preferences only</td><td><span class="tag t-note">by design</span></td></tr>
-      <tr><td>Supervisor reassigned while the swap is pending</td><td>Follows the current supervisor; the old one gets 403</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Non-admin at stage ADMIN, or an admin approving their own swap</td><td>403</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Two reviewers decide the same stage at once</td><td>The second gets 409 (stage compared on update)</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Final approval</td><td>No solver re-run: on each swap date the two staff members' roster entries (pool + shift) are exchanged in <code>employee_centric</code>, <code>pool_centric</code> and <code>date_centric</code>, in the same transaction as the approval. Each pool keeps the same coverage. Recorded in <code>metadata.roster_swap</code>.</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Swap starting today or earlier</td><td>400 — the colleague has to be able to accept it before the swap date</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Planned roster doesn't show the requester on <code>shift</code> / the colleague on <code>preferred_shift</code> when requesting</td><td>409 listing each date; nothing saved (pick the colleague from swap-feasibility)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Requester, supervisor, an admin or anyone else tries to accept</td><td>403 — only the colleague it was sent to decides</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Colleague accepts on or after the swap date</td><td>409 "had to be accepted before that date"; stays PENDING (declining still works)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Nobody answers before the swap date</td><td>Stays PENDING and can no longer be accepted; the roster is unchanged</td><td><span class="tag t-lim">limitation</span></td></tr>
+      <tr><td>Older pending swap at stage SUPERVISOR / ADMIN</td><td>Decided by the colleague now</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Two decisions on the same swap at once</td><td>The second gets 409 (metadata compared on update)</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Colleague accepts</td><td>No solver re-run: on each swap date the two staff members' roster entries (pool + shift) are exchanged in <code>employee_centric</code>, <code>pool_centric</code> and <code>date_centric</code>, in the same transaction as the approval. Each pool keeps the same coverage. Recorded in <code>metadata.roster_swap</code>.</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Roster on a swap date no longer shows the requester on <code>shift</code> and the colleague on <code>preferred_shift</code> (roster changed, someone is off)</td><td>409 listing each date and what the roster shows; nothing is swapped, stays PENDING (reject it, or resubmit with the current shifts)</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Swap dates whose month has no roster yet</td><td>Approved; those dates are listed in <code>roster_swap.not_rostered_dates</code> and the swap is given to the solver as a fixed request when that month is rostered</td><td><span class="tag t-note">by design</span></td></tr>
       <tr><td>Swap spanning two months (31 Dec – 1 Jan)</td><td>Each month's roster row is locked and swapped; one mismatch anywhere refuses the whole swap</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>A rostering run is in progress at final approval</td><td>409 "approve again once it has finished" — the run would overwrite the swapped roster</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>A rostering run is in progress when the colleague accepts</td><td>409 "approve again once it has finished" — the run would overwrite the swapped roster</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Staff member in a different pool from the colleague</td><td>Each takes the other's pool and shift for that day (no check that they belong to that pool)</td><td><span class="tag t-note">by design</span></td></tr>
       <tr><td>Later full rostering runs</td><td>The approved swap is sent to the solver as a fixed preference, so a new roster keeps it</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>One staff member has left the organization at final approval</td><td>400; stays PENDING</td><td><span class="tag t-ok">handled</span></td></tr>
-      <tr><td>Rejected at either stage</td><td>Final — the swap ends; withdrawing is possible only while PENDING</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>One staff member has left the organization when the colleague accepts</td><td>400; stays PENDING</td><td><span class="tag t-ok">handled</span></td></tr>
+      <tr><td>Colleague declines</td><td>Final — the swap ends; the requester can withdraw only while PENDING</td><td><span class="tag t-ok">handled</span></td></tr>
       <tr><td>Balances</td><td>Swaps never use an entitlement</td><td><span class="tag t-note">by design</span></td></tr>
     </tbody>
   </table></div>

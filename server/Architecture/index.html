@@ -368,7 +368,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <ul>
         <li>Leave: the supervisor approves or rejects in one step.</li>
         <li>Preferred shift: approved automatically when the date, catalog shift and PreferredShifts balance checks pass.</li>
-        <li>Swap: supervisor → hospital admin; final approval swaps the two staff directly in the stored roster (no solver run).</li>
+        <li>Swap: check candidates with swap-feasibility, send it to one colleague; their acceptance (before the swap date) approves it and swaps the two staff directly in the stored roster (no solver run).</li>
         <li><code>GET /team</code> lists the supervisor's team. Ids are UUIDs.</li>
       </ul>
       <div class="tags"><span class="tag new">UUID ids</span><span class="tag">staffRequestWorkflow</span></div>
@@ -560,7 +560,7 @@ code{font-family:var(--mono);font-size:10.5px;background:var(--s2);padding:0 4px
       <tr><td>Contract create / update / delete (<code>/api/contracts</code>)</td><td class="yes">✓</td><td class="no">—</td><td class="no">—</td><td>Pools of the staff on that contract; <code>/api/catalogs/contract</code> doesn't mark</td></tr>
       <tr><td>HR pool create / update / demand</td><td class="yes">✓</td><td class="no">—</td><td class="yes">✓</td><td>That pool's group</td></tr>
       <tr><td>Staff request approved (leave / shift)</td><td class="yes">✓</td><td class="no">—</td><td class="yes">✓</td><td>The staff member's pools; rejections don't mark</td></tr>
-      <tr><td>Swap finally approved by admin</td><td class="no">—</td><td class="no">—</td><td class="yes">✓</td><td>No rostering run: the two staff are swapped directly in the stored roster</td></tr>
+      <tr><td>Swap accepted by the colleague</td><td class="no">—</td><td class="no">—</td><td class="yes">✓</td><td>No rostering run: the two staff are swapped directly in the stored roster</td></tr>
       <tr><td>Surgery create / update / delete</td><td class="no">—</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
       <tr><td>Bed pool / unit / reservation create or update (<code>/api/resources</code>)</td><td class="no">—</td><td class="yes">✓</td><td class="yes">✓</td><td>Only that pool's department + ward group (and the group a moved pool left), from now</td></tr>
       <tr><td>Global settings upsert</td><td class="no">—</td><td class="no">—</td><td class="yes">✓</td><td></td></tr>
@@ -632,12 +632,12 @@ const WF = {
   },
   'wf-swap': {
     steps: [
-      ['Staff member', 'POST /api/staff-requests', 'SHIFT with swap {colleague, preferred_shift}. Needs a colleague with a login, a supervisor and an admin.', 'var(--staff)'],
-      ['Supervisor', 'PUT … stage SUPERVISOR', 'Approve forwards to the hospital admin (still PENDING); reject ends it.', 'var(--access)'],
-      ['Hospital admin', 'PUT … stage ADMIN', 'Final approve or reject. Refused (409) while a rostering run is in progress.', 'var(--con)'],
+      ['Staff member', 'POST /api/staff-requests/swap-feasibility', '{staff_id, date, shift}: the solver lists the colleagues who could swap and the rules each swap would break. Nothing is saved.', 'var(--staff)'],
+      ['Staff member', 'POST /api/staff-requests', 'SHIFT with swap {colleague, preferred_shift}, starting after today. The colleague needs a login; the planned roster must show both on those shifts (409).', 'var(--staff)'],
+      ['Colleague', 'PUT /api/staff-requests/{id}', 'Accept (APPROVED) or decline (REJECTED). Only they can decide; accepting must happen before the swap date and is refused (409) while a rostering run is in progress.', 'var(--access)'],
       ['Server', 'Swap in the roster', 'On each rostered swap date the two staff exchange pool + shift in all three roster views, in the approval\'s transaction. Roster doesn\'t match the swap → 409, stays PENDING. No roster for that month yet → applied by the solver later.', 'var(--out)'],
     ],
-    note: '<strong>Visibility:</strong> the requester, the colleague, the supervisors and the admins listed in the request metadata can see it. Swaps never deduct entitlements.'
+    note: '<strong>Visibility:</strong> the requester, the colleague and admins can see it. No supervisor or admin approval. Swaps never deduct entitlements.'
   },
   'wf-roster': {
     steps: [
@@ -743,7 +743,7 @@ const EP = [
     ['GET', '/api/staff-requests', 'Requests you own, review or can see'],
     ['GET', '/api/staff-requests/team', "The supervisor's team"],
     ['GET', '/api/staff-requests/{id}', 'Get one request (UUID)'],
-    ['PUT', '/api/staff-requests/{id}', 'Approve or reject; approval deducts entitlements'],
+    ['PUT', '/api/staff-requests/{id}', 'Supervisor approves or rejects leave (deducts entitlements); the colleague accepts or declines a swap'],
     ['DELETE', '/api/staff-requests/{id}', 'Delete a request'],
   ]],
   ['Attendance', CRUD('/api/attendance', 'attendance entry', { list: 'filters staffId, shiftId, status, date, from, to' })],

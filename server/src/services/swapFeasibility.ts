@@ -68,7 +68,9 @@ export function requestSwapScore(payload: unknown, url: string, timeoutMs: numbe
         reject(new SwapFeasibilityError(502, `Solver error: ${message?.message ?? 'unknown error'}`));
       }
     }));
-    ws.on('error', err => finish(() => reject(new SwapFeasibilityError(502, `Cannot reach the solver: ${err.message}`))));
+    // A refused connection can arrive as an AggregateError with an empty message; fall back to its code.
+    ws.on('error', (err: any) => finish(() => reject(new SwapFeasibilityError(502,
+      `Cannot reach the solver at ${url}: ${err?.message || err?.code || err?.errors?.[0]?.code || 'connection failed'}`))));
     ws.on('close', () => finish(() => reject(new SwapFeasibilityError(502, 'The solver closed the connection without a result'))));
   });
 }

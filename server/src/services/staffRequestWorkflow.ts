@@ -73,15 +73,15 @@ export async function resolveSwapReviewers(
   member: { organization_id: number; supervisor: string | null; email: string | null },
   metadata: unknown,
 ) {
-  const meta = metadata as SwapMetadata;
+  // A swap is decided by the colleague it was sent to (their current login accounts), never by the requester.
+  const meta = metadata as SwapMetadata & { target_staff_id?: number | string; target_staff_code?: string };
+  const where = typeof meta.target_staff_code === 'string' ? { staff_id: meta.target_staff_code }
+    : typeof meta.target_staff_id === 'number' ? { id: meta.target_staff_id }
+    : typeof meta.target_staff_id === 'string' ? { staff_id: meta.target_staff_id } : null;
+  const colleague = where ? await prisma.staff.findFirst({ where: { ...where, organization_id: member.organization_id } }) : null;
+  const colleagueIds = colleague ? await resolveStaffUserIds(colleague) : [];
   const ownIds = await resolveStaffUserIds(member);
-  const reviewers = meta.stage === 'ADMIN'
-    ? (await prisma.user.findMany({
-      where: { organization_id: member.organization_id, is_active: true, role: { name: 'ADMIN' } },
-      include: { role: true },
-    })).filter(account => account.role.name === 'ADMIN').map(account => account.id)
-    : await resolveStaffRequestReviewers(member);
-  return reviewers.filter(id => !ownIds.includes(id) && (meta.stage === 'ADMIN' || id !== meta.requested_by));
+  return colleagueIds.filter(id => !ownIds.includes(id) && id !== meta.requested_by);
 }
 
 /** Everyone who should be able to see a swap request (both stages + requester). */

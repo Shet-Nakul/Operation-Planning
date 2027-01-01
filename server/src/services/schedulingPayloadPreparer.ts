@@ -558,10 +558,11 @@ export async function prepareSchedulePayload(
                 });
             }
 
-            // Add forbidden patterns from constraints
+            // Add forbidden patterns from constraints. The solver treats a pattern as forbidden only with
+            // forbidden: true (otherwise it is a preferred pattern, and swap scoring never reports it).
             constraintList.forEach(constraint => {
                 if (constraint.pattern) {
-                    contractConstraints.push(constraint);
+                    contractConstraints.push({ ...constraint, forbidden: constraint.forbidden !== false });
                 }
             });
 

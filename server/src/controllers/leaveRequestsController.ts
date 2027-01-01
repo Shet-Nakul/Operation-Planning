@@ -165,12 +165,25 @@ export async function createStaffRequest(req: Request, res: Response) {
       if (!aliases.has(validatedData.swap.preferred_shift)) {
         return res.status(400).json({ error: "swap.preferred_shift must be one of the organization's shift aliases" });
       }
+      // The colleague has to accept before the swap date, so the first swap day must be after today.
+      const today = appToday(new Date(), appTimeZone()).toISOString().slice(0, 10);
+      if (validatedData.start_date <= today) return res.status(400).json({ error: `A swap must start after today (${today} in ${appTimeZone()}) so the colleague can accept it first` });
       const targetUserIds = await resolveStaffUserIds(colleague);
       if (!targetUserIds.length) return res.status(400).json({ error: 'The selected colleague has no active login account to receive the swap request' });
-      const supervisorIds = await resolveStaffRequestReviewers(staff);
-      if (!supervisorIds.filter(id => id !== actor.id).length) return res.status(400).json({ error: 'No other active supervisor account is linked to review the swap. Assign an active supervisor.' });
-      const adminIds = await resolveSwapReviewers(staff, { stage: 'ADMIN', requested_by: actor.id });
-      if (!adminIds.length) return res.status(400).json({ error: 'No active hospital admin account is available for final approval.' });
+      // Where the roster is already planned, it must show the requester on `shift` and the colleague on `preferred_shift`.
+      for (const { year, month, dates } of datesByMonth(datesBetween(validatedData.start_date, validatedData.end_date))) {
+        const roster = await prisma.rostering.findUnique({ where: { organization_id_year_month: { organization_id, year, month } } });
+        if (!roster) continue;
+        const check = swapInRosterViews(roster, { requester: staff.staff_id, colleague: colleague.staff_id, requesterShift: validatedData.shift!, colleagueShift: validatedData.swap.preferred_shift, dates });
+        if (!check.ok) {
+          const describe = (entry: { pool: string | null; shift: string } | null) => entry ? `${entry.shift}${entry.pool ? ` (${entry.pool})` : ''}` : 'not rostered';
+          return res.status(409).json({
+            error: `The roster does not match this swap (${staff.staff_id} on ${validatedData.shift}, ${colleague.staff_id} on ${validatedData.swap.preferred_shift}): ` +
+              check.mismatches.map(m => `${m.date}: ${staff.staff_id} ${describe(m.requester)}, ${colleague.staff_id} ${describe(m.colleague)}`).join('; '),
+            mismatches: check.mismatches,
+          });
+        }
+      }
 
       const swapRequest = await prisma.leaveShiftRequest.create({
         data: {
@@ -186,20 +199,18 @@ export async function createStaffRequest(req: Request, res: Response) {
             pool_id: validatedData.pool_id ?? null,
             requested_by: actor.id,
             swap: true,
-            stage: 'SUPERVISOR',
+            stage: 'COLLEAGUE',
             target_staff_id: colleague.id,
             target_staff_code: colleague.staff_id,
             target_colleague_name: colleague.name,
             target_user_ids: targetUserIds,
-            supervisor_user_ids: supervisorIds,
-            admin_user_ids: adminIds,
             own_shift: validatedData.shift,
             preferred_shift: validatedData.swap.preferred_shift,
           },
         },
         include: { leave_type: true, staff: true },
       });
-      return res.status(201).json({ success: true, data: formatStaffRequest({ ...swapRequest, can_review: false }), message: 'Shift swap request sent to your supervisor' });
+      return res.status(201).json({ success: true, data: formatStaffRequest({ ...swapRequest, can_review: false }), message: `Shift swap request sent to ${colleague.staff_id} (${colleague.name}) to accept` });
     }
 
     const isPreferredShift = validatedData.request_category === 'SHIFT';
@@ -354,25 +365,26 @@ export async function updateStaffRequest(req: Request, res: Response) {
     const actor = (req as any).user;
     if (isSwapRequest(existingRequest.metadata)) {
       const meta = (existingRequest.metadata as any) ?? {};
-      const stage = meta.stage === 'ADMIN' ? 'ADMIN' : 'SUPERVISOR';
       if (existingRequest.status !== 'PENDING') return res.status(409).json({ error: 'This request has already been reviewed' });
+      // The colleague chosen for the swap is the only one who decides it.
       const actionReviewers = await resolveSwapReviewers(existingRequest.staff, existingRequest.metadata);
       if (!actionReviewers.includes(actor.id)) {
-        return res.status(403).json({ error: stage === 'ADMIN' ? 'Only a hospital admin may finalize this swap' : 'Only the assigned supervisor may review this swap' });
+        return res.status(403).json({ error: 'Only the colleague asked to swap may accept or decline this swap' });
       }
       const decision = z.object({ status: z.enum(['APPROVED', 'REJECTED']) }).strict().parse(req.body);
       const now = new Date();
       const nowIso = now.toISOString();
       let data: any;
       let finalize = false;
+      const colleagueDecision = { by: actor.id, status: decision.status, at: nowIso };
       if (decision.status === 'REJECTED') {
-        data = { status: 'REJECTED', updated_by_at: now, metadata: { ...meta, updated_by: actor.id, reviewed_at: nowIso, [stage === 'ADMIN' ? 'admin_decision' : 'supervisor_decision']: { by: actor.id, status: 'REJECTED', at: nowIso } } };
-      } else if (stage === 'SUPERVISOR') {
-        const adminIds = await resolveSwapReviewers(existingRequest.staff, { ...meta, stage: 'ADMIN' });
-        if (!adminIds.length) return res.status(400).json({ error: 'No active hospital admin account is available for final approval.' });
-        data = { updated_by_at: now, metadata: { ...meta, stage: 'ADMIN', admin_user_ids: adminIds, supervisor_user_ids: actionReviewers, updated_by: actor.id, supervisor_decision: { by: actor.id, status: 'APPROVED', at: nowIso } } };
+        data = { status: 'REJECTED', updated_by_at: now, metadata: { ...meta, updated_by: actor.id, reviewed_at: nowIso, colleague_decision: colleagueDecision } };
       } else {
-        data = { status: 'APPROVED', updated_by_at: now, metadata: { ...meta, admin_user_ids: actionReviewers, updated_by: actor.id, reviewed_at: nowIso, admin_decision: { by: actor.id, status: 'APPROVED', at: nowIso } } };
+        const today = appToday(now, appTimeZone()).toISOString().slice(0, 10);
+        if (existingRequest.start_date <= today) {
+          return res.status(409).json({ error: `The swap starts on ${existingRequest.start_date}; it had to be accepted before that date (today is ${today})` });
+        }
+        data = { status: 'APPROVED', updated_by_at: now, metadata: { ...meta, updated_by: actor.id, reviewed_at: nowIso, colleague_decision: colleagueDecision } };
         finalize = true;
       }
       if (finalize) {
@@ -438,7 +450,7 @@ export async function updateStaffRequest(req: Request, res: Response) {
         if (!result.count) return res.status(409).json({ error: 'This request has already been reviewed' });
       }
       const decidedSwap = await prisma.leaveShiftRequest.findUniqueOrThrow({ where: { id: existingRequest.id }, include: { staff: true, leave_type: true } });
-      const message = decision.status === 'REJECTED' ? 'Swap request declined' : stage === 'SUPERVISOR' ? 'Forwarded to hospital admin for final approval' : 'Swap approved; shifts swapped in the roster';
+      const message = decision.status === 'REJECTED' ? 'Swap request declined' : 'Swap accepted; shifts swapped in the roster';
       return res.json({ success: true, data: formatStaffRequest(decidedSwap), message });
     }
 

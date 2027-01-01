@@ -291,3 +291,26 @@ test("pools whose primary_role the staff member lacks are dropped; staff with no
   assert.deepEqual(Object.keys(payload.pool_role_map).sort(), ['SURG', 'WARD'], 'nor a pool_role_map / pool_demand_hard entry');
   assert.deepEqual(Object.keys(payload.pool_demand_hard).sort(), ['SURG', 'WARD']);
 });
+
+test('contract pattern rules are sent with forbidden: true (the solver only reports forbidden patterns)', async () => {
+  prisma.staff.findMany = async () => [
+    { id: 1, staff_id: 'EMP-1', contract_id: 'DYNAMIC', roles: ['Nurse'], pool_assignments: [{ pool_id: 'POOL-1' }] },
+    { id: 2, staff_id: 'EMP-2', contract_id: 'DYNAMIC', roles: ['Nurse'], pool_assignments: [{ pool_id: 'POOL-1' }] },
+  ];
+  prisma.resourcePool.findMany = async () => [{ pool_id: 'POOL-1', primary_role: 'Nurse', demand_configs: [] }];
+  prisma.shift.findMany = async () => [{ name: 'Early', alias: 'E' }, { name: 'Late', alias: 'L' }];
+  prisma.contract.findMany = async () => [{ contract_id: 'DYNAMIC', type: 'DYNAMIC', configuration: {} }];
+  prisma.forbiddenPattern.findFirst = async () => ({ forbidden_patterns: [
+    { name: 'late_followed_early', active: true, hard: false, pattern: ['L', 'E'] },
+    { name: 'kept_as_preferred', active: true, hard: false, pattern: ['E', 'L'], forbidden: false },
+    { name: 'max_consecutive_working_days', active: true, hard: true, value: 5 },
+  ] });
+  prisma.rostering.findUnique = async () => null;
+  prisma.rostering.findMany = async () => [];
+  prisma.leaveShiftRequest.findMany = async () => [];
+  const [payload] = await payloads.prepareSchedulePayload(5, { triggerDate: new Date('2099-11-01'), poolIds: ['POOL-1'] });
+  const rules = Object.fromEntries(payload.contracts.DYNAMIC.map(r => [r.name, r]));
+  assert.equal(rules.late_followed_early.forbidden, true);
+  assert.equal(rules.kept_as_preferred.forbidden, false);
+  assert.equal(rules.max_consecutive_working_days, undefined, 'non-pattern entries are not added as pattern rules');
+});
